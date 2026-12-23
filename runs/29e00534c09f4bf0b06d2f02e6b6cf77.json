@@ -1,0 +1,59 @@
+{
+  "id": "29e00534c09f4bf0b06d2f02e6b6cf77",
+  "date": "2026-12-23T05:31:11.394367+00:00",
+  "config": {
+    "mode": "ollama",
+    "model": "qwen2.5:0.5b",
+    "prompt": "Explain how a GPU speeds up matrix multiplication in three sentences.",
+    "count": 5,
+    "limit": 64
+  },
+  "digest": "a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",
+  "host": "macOS-15.0.1-arm64-arm-64bit-Mach-O",
+  "rows": [
+    {
+      "first_ms": 99.01441703550518,
+      "latency_ms": 1344.5563340792432,
+      "tokens": 64,
+      "text": "A GPU (Graphics Processing Unit) is designed to perform complex mathematical operations such as matrix multiplication much faster than a CPU (Central Processing Unit). This is because GPUs have specialized hardware that can handle multiple tasks simultaneously, allowing them to process data more efficiently.\n\nMatrix multiplication involves multiplying two matrices and then storing the result in memory.",
+      "reason": "length",
+      "input_tokens": 42
+    },
+    {
+      "first_ms": 83.19237502291799,
+      "latency_ms": 1265.1214170036837,
+      "tokens": 64,
+      "text": "A GPU (Graphics Processing Unit) is designed to perform complex mathematical operations such as matrix multiplication much faster than a CPU (Central Processing Unit). This is because GPUs have specialized hardware that can handle multiple tasks simultaneously, allowing them to process data more efficiently.\n\nMatrix multiplication involves multiplying two matrices and then storing the result in memory.",
+      "reason": "length",
+      "input_tokens": 42
+    },
+    {
+      "first_ms": 69.57291602157056,
+      "latency_ms": 1606.722499942407,
+      "tokens": 64,
+      "text": "A GPU (Graphics Processing Unit) is designed to perform complex mathematical operations such as matrix multiplication much faster than a CPU (Central Processing Unit). This is because GPUs have specialized hardware that can handle multiple tasks simultaneously, allowing them to process data more efficiently.\n\nMatrix multiplication involves multiplying two matrices and then storing the result in memory.",
+      "reason": "length",
+      "input_tokens": 42
+    },
+    {
+      "first_ms": 80.53999999538064,
+      "latency_ms": 1280.27624997776,
+      "tokens": 64,
+      "text": "A GPU (Graphics Processing Unit) is designed to perform complex mathematical operations such as matrix multiplication much faster than a CPU (Central Processing Unit). This is because GPUs have specialized hardware that can handle multiple tasks simultaneously, allowing them to process data more efficiently.\n\nMatrix multiplication involves multiplying two matrices and then storing the result in memory.",
+      "reason": "length",
+      "input_tokens": 42
+    },
+    {
+      "first_ms": 87.9360829712823,
+      "latency_ms": 1274.7017910005525,
+      "tokens": 64,
+      "text": "A GPU (Graphics Processing Unit) is designed to perform complex mathematical operations such as matrix multiplication much faster than a CPU (Central Processing Unit). This is because GPUs have specialized hardware that can handle multiple tasks simultaneously, allowing them to process data more efficiently.\n\nMatrix multiplication involves multiplying two matrices and then storing the result in memory.",
+      "reason": "length",
+      "input_tokens": 42
+    }
+  ],
+  "median_first": 83.19237502291799,
+  "median_latency": 1280.27624997776,
+  "p95_latency": 1606.722499942407,
+  "throughput": 47.25773486586764
+}
