@@ -37,6 +37,9 @@ pub struct PullProgress {
 }
 #[derive(Deserialize)]
 struct Generation {
+    load_duration: Option<u64>,
+    prompt_eval_duration: Option<u64>,
+    eval_duration: Option<u64>,
     response: Option<String>,
     done: Option<bool>,
     eval_count: Option<u64>,
@@ -146,6 +149,10 @@ impl Ollama {
                 return Ok(None);
             }
             Ok(Some(RequestSample {
+                request_prompt: None,
+                load_ms: e.load_duration.map(|n| n as f64 / 1e6),
+                prefill_ms: e.prompt_eval_duration.map(|n| n as f64 / 1e6),
+                decode_ms: e.eval_duration.map(|n| n as f64 / 1e6),
                 first_ms: first.ok_or(Error::Invalid("no visible output"))?,
                 latency_ms: elapsed,
                 tokens: e
@@ -211,7 +218,7 @@ mod tests;
 
 use inferlab_core::{
     BenchmarkResult, BenchmarkState,
-    benchmark::{RunError, sequential},
+    benchmark::{RunError, execute},
 };
 use std::path::Path;
 
@@ -229,20 +236,22 @@ pub async fn benchmark_with_output(
     config: BenchmarkConfig,
     dir: &Path,
     mut progress: impl FnMut(BenchmarkState),
-    mut visible: impl FnMut(&str),
+    visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
     progress(BenchmarkState::Preparing);
     match config.mode() {
         Runtime::Demo => {
             let limit = config.limit();
-            sequential(
+            let single = config.workload().concurrency == 1;
+            let visible = std::cell::RefCell::new(visible);
+            execute(
                 config,
                 None,
                 dir,
                 async |_, index| {
                     let row = demo(limit, index.unwrap_or_default());
-                    if index.is_some() {
-                        visible(&row.text);
+                    if index.is_some_and(|i| single || i == 0) {
+                        visible.borrow_mut()(&row.text);
                     }
                     Ok::<_, Error>(row)
                 },
@@ -287,17 +296,19 @@ async fn run_prepared(
     config: BenchmarkConfig,
     dir: &Path,
     progress: impl FnMut(BenchmarkState),
-    mut visible: impl FnMut(&str),
+    visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
-    sequential(
+    let single = config.workload().concurrency == 1;
+    let visible = std::cell::RefCell::new(visible);
+    execute(
         config,
         prepared.model().digest.clone(),
         dir,
         async |prompt, index| {
             client
                 .generate(&prepared, prompt, |chunk| {
-                    if index.is_some() {
-                        visible(chunk)
+                    if index.is_some_and(|i| single || i == 0) {
+                        visible.borrow_mut()(chunk)
                     }
                 })
                 .await
@@ -311,6 +322,10 @@ fn demo(limit: u32, i: u32) -> RequestSample {
     let first_ms = [94., 86., 109., 91., 98.][i as usize % 5];
     let tokens = limit.min(40 + i % 8);
     RequestSample {
+        request_prompt: None,
+        load_ms: None,
+        prefill_ms: None,
+        decode_ms: None,
         first_ms,
         latency_ms: first_ms + f64::from(tokens * (18 + i % 4)),
         tokens: tokens.into(),

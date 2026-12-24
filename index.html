@@ -13,7 +13,9 @@
 <small id="hint">Missing models download on run. <a href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama ↗</a></small></div>
 <label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required>Explain how a GPU speeds up matrix multiplication in three sentences.</textarea>
 <div class="line"><div><label for="count">Requests</label><input type="number" id="count" min="1" max="50" value="5" required></div><div><label for="limit">Max tokens</label><input type="number" id="limit" min="8" max="512" value="64" required></div></div>
-<button id="run">▶ &nbsp; Run benchmark</button></fieldset><small>1 warm-up excluded · Sequential requests</small></form>
+<div class="line"><div><label for="concurrency">Concurrency</label><input id="concurrency" type="number" required min="1" max="50" value="1"></div><div><label for="cold">Start</label><select id="cold"><option value="warm">Warm · 1 greeting</option><option value="cold">Cold · no warm-up</option></select></div></div>
+<label for="unique">Prompt strategy</label><select id="unique"><option value="repeat">Repeat prompt</option><option value="unique">Unique numbered prompts</option></select>
+<button id="run">▶ &nbsp; Run benchmark</button></fieldset><button type="button" id="cancel" hidden>Cancel benchmark</button><small>Concurrency sets the maximum requests in flight. Cold skips warm-up without unloading the model.</small></form>
 <section><div class="line"><h2>Run results</h2><button id="export" hidden>↓ JSON</button></div>
 <div id="empty" class="empty"><svg width="116" height="65" viewBox="0 0 116 65" fill="none"><path d="M0 35H31L43 10L59 56L72 24L81 35H116" stroke="#564cdb" stroke-width="4" stroke-linejoin="round"/></svg><b id="message" role="status">Ready for your first run</b><small id="sub">Run a benchmark or select Demo to explore.</small><progress hidden id="progress"></progress></div>
 <div id="result" hidden><p id="name"></p><div class="metrics" id="metrics"></div>
@@ -25,7 +27,10 @@
 <section id="history"><div class="line"><h2>Run history</h2><span class="tag">LOCAL</span></div><small id="note">Completed benchmarks appear here.</small><table id="runs"></table></section>
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n.toFixed(1);
-let current;
+let current, controller;
+$('cancel').onclick=()=>controller?.abort();
+const workload=c=>(c.concurrency||1)+'× · '+(c.cold?'Cold':'Warm')+' · '+(c.unique_prompts?'Unique':'Repeated');
+const optional=n=>n==null?'—':fmt(n);
 $('mode').onchange=()=>{$('modelBox').hidden=$('model').disabled=$('mode').value==='demo'};
 async function detect(){
  const models=await (await fetch('/models')).json();
@@ -40,23 +45,27 @@ function view(r){
  current=r;
  $('empty').hidden=true;$('result').hidden=$('export').hidden=false;
  const c=r.config;
- $('name').textContent=(c.mode==='demo'?'SIMULATED · ': '')+c.model+' · '+c.count+' requests · '+c.limit+' token cap';
+ $('name').textContent=(c.mode==='demo'?'SIMULATED · ': '')+c.model+' · '+c.count+' requests · '+c.limit+' token cap · '+workload(c);
  $('metrics').replaceChildren();
- for(const [title,value,unit] of [['First visible text',r.median_first,'ms · median'],['Full response',r.median_latency,'ms · median'],['Throughput',r.throughput,'output tok/s']]){
+ for(const [title,value,unit] of [['First visible text',r.median_first,'ms · median'],['Full response',r.median_latency,'ms · median'],['Throughput',r.throughput,'output tok/s'],
+ ['P95 latency',r.p95_latency,'ms'],['Measured window',r.wall_ms,'ms'],['Load',r.median_load_ms,'ms · median'],
+ ['Prefill',r.median_prefill_ms,'ms · median'],['Decode',r.median_decode_ms,'ms · median'],
+ ['Prefill speed',r.prefill_tps,'input tok/s'],['Decode speed',r.decode_tps,'output tok/s']]){
+ if(value==null)continue;
  const d=document.createElement('div'),v=document.createElement('strong'),s=document.createElement('small');
  v.textContent=fmt(value);s.textContent=unit;d.append(title,v,s);$('metrics').append(d);
  }
  const peak=Math.max(...r.rows.map(x=>x.latency_ms));
  $('peak').textContent='Max '+fmt(peak)+' ms';
  $('bars').replaceChildren();$('details').replaceChildren();
- row($('details'),['#','First text (ms)','Total (ms)','Tokens'],true);
+ row($('details'),['#','First text (ms)','Total (ms)','Tokens','Load (ms)','Prefill (ms)','Decode (ms)'],true);
  r.rows.forEach((x,i)=>{
  const b=document.createElement('div'),first=document.createElement('i');
  b.className='bar';b.style.height=x.latency_ms/peak*100+'%';first.style.height=x.first_ms/x.latency_ms*100+'%';
  b.title='#'+(i+1)+' • '+fmt(x.latency_ms)+' ms';b.append(first);$('bars').append(b);
- row($('details'),[i+1,fmt(x.first_ms),fmt(x.latency_ms),x.tokens]);
+ row($('details'),[i+1,fmt(x.first_ms),fmt(x.latency_ms),x.tokens,optional(x.load_ms),optional(x.prefill_ms),optional(x.decode_ms)]);
  });
- $('sample').textContent=c.prompt+'\n\n'+r.rows[0].text;
+ $('sample').textContent=(r.rows[0].request_prompt||c.prompt)+'\n\n'+r.rows[0].text;
 }
 $('export').onclick=()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(current,null,2)],{type:'application/json'}));a.download=current.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -65,20 +74,21 @@ async function historyList(){
  const list=await (await fetch('/history')).json(), t=$('runs');t.replaceChildren();
  if(!list.length)return;
  $('note').textContent='Open a run to restore its configuration. Times are medians.';
- row(t,['Model','Saved','Requests','Token cap','First text','Total','Output tok/s',''],true);
+ row(t,['Model','Workload','Saved','Requests','Token cap','First text','Total','Output tok/s',''],true);
  for(const r of list){
  let btn=document.createElement('button');btn.textContent='Open';
- btn.onclick=()=>{if($('fields').disabled)return;for(const key of ['mode','prompt','count','limit','model'])if(r.config[key]!=='Simulator')$(key).value=r.config[key];$('mode').onchange();view(r);window.scrollTo(0,0)};
- row(t,[r.config.mode==='demo'?'Demo (simulated)':r.config.model,new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',fmt(r.throughput),btn]);
+ btn.onclick=()=>{if($('fields').disabled)return;$('concurrency').value=r.config.concurrency||1;$('cold').value=r.config.cold?'cold':'warm';$('unique').value=r.config.unique_prompts?'unique':'repeat';for(const key of ['mode','prompt','count','limit','model'])if(r.config[key]!=='Simulator')$(key).value=r.config[key];$('mode').onchange();view(r);window.scrollTo(0,0)};
+ row(t,[r.config.mode==='demo'?'Demo (simulated)':r.config.model,workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',fmt(r.throughput),btn]);
  }
 }
 $('form').onsubmit=async e=>{
  e.preventDefault();
- const config={mode:$('mode').value,model:$('model').value.trim(),prompt:$('prompt').value,count:+$('count').value,limit:+$('limit').value};
+ controller=new AbortController();$('cancel').hidden=false;
+ const config={concurrency:+$('concurrency').value,cold:$('cold').value==='cold',unique_prompts:$('unique').value==='unique',mode:$('mode').value,model:$('model').value.trim(),prompt:$('prompt').value,count:+$('count').value,limit:+$('limit').value};
  $('fields').disabled=$('result').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;
  $('message').textContent='Preparing benchmark…';$('sub').textContent=config.mode==='demo'?'Simulated data only':config.model;
  try{
- const res=await fetch('/run',{method:'POST',body:JSON.stringify(config),headers:{'Content-Type':'application/json'}});
+ const res=await fetch('/run',{signal:controller.signal,method:'POST',body:JSON.stringify(config),headers:{'Content-Type':'application/json'}});
  if(!res.ok)throw Error('Request failed');
  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
  let buffer='',finished=false;
@@ -89,8 +99,8 @@ $('form').onsubmit=async e=>{
  }
  if(!finished)throw Error('Run interrupted');
  await historyList();
- }catch(err){$('message').textContent='Run failed';$('sub').textContent=err.message}
- finally{$('fields').disabled=false;$('progress').hidden=true;detect()}
+ }catch(err){const cancelled=err.name==='AbortError';$('message').textContent=cancelled?'Benchmark cancelled':'Run failed';$('sub').textContent=cancelled?'Ready for another run.':err.message}
+ finally{$('cancel').hidden=true;controller=null;$('fields').disabled=false;$('progress').hidden=true;detect()}
 };
 detect();historyList();
 </script></html>

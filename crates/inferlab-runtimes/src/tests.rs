@@ -7,6 +7,7 @@ use tokio::{
 
 fn config() -> BenchmarkConfig {
     RunRequest {
+        workload: Default::default(),
         mode: Runtime::Ollama,
         model: "test".into(),
         prompt: "Hi".into(),
@@ -175,6 +176,7 @@ async fn rejects_failed_or_unfinished_pull() {
 async fn demo_persists_only_measured_rows() {
     let dir = tempfile::tempdir().unwrap();
     let c = RunRequest {
+        workload: Default::default(),
         mode: Runtime::Demo,
         model: String::new(),
         prompt: "demo".into(),
@@ -203,6 +205,7 @@ async fn demo_persists_only_measured_rows() {
 async fn incomplete_second_sample_leaves_history_empty() {
     let dir = tempfile::tempdir().unwrap();
     let c = RunRequest {
+        workload: Default::default(),
         mode: Runtime::Ollama,
         model: "test".into(),
         prompt: "Hi".into(),
@@ -228,9 +231,10 @@ async fn incomplete_second_sample_leaves_history_empty() {
 #[tokio::test]
 async fn excludes_greeting_and_repeats_workload() {
     let dir = tempfile::tempdir().unwrap();
-    let mut calls = vec![];
-    let run = sequential(
+    let calls = std::cell::RefCell::new(vec![]);
+    let run = execute(
         RunRequest {
+            workload: Default::default(),
             mode: Runtime::Ollama,
             model: "test".into(),
             prompt: "Hi".into(),
@@ -242,7 +246,7 @@ async fn excludes_greeting_and_repeats_workload() {
         None,
         dir.path(),
         async |prompt, i| {
-            calls.push((prompt.to_owned(), i));
+            calls.borrow_mut().push((prompt.to_owned(), i));
             Ok::<_, Error>(demo(32, i.unwrap_or(1)))
         },
         |_| {},
@@ -250,7 +254,7 @@ async fn excludes_greeting_and_repeats_workload() {
     .await
     .unwrap();
     assert_eq!(
-        calls,
+        calls.into_inner(),
         vec![
             ("Write a short greeting.".into(), None),
             ("Hi".into(), Some(0)),
@@ -288,4 +292,112 @@ async fn preview_excludes_warmup_and_preserves_chunks() {
     .unwrap();
     assert_eq!(chunks, ["Hello", " world"]);
     assert_eq!(run.rows[0].text, chunks.concat());
+}
+
+fn concurrent() -> BenchmarkConfig {
+    serde_json::from_value(serde_json::json!({"mode":"ollama","model":"test","prompt":"Hi","count":4,"limit":32,"concurrency":2,"cold":true,"unique_prompts":true})).unwrap()
+}
+
+#[tokio::test]
+async fn bounds_overlap_orders_rows_and_uses_wall_time() {
+    use std::cell::Cell;
+    let active = Cell::new(0);
+    let peak = Cell::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let run = execute(
+        concurrent(),
+        None,
+        dir.path(),
+        async |prompt, index| {
+            let i = index.unwrap();
+            assert_eq!(prompt, format!("[Request {}] Hi", i + 1));
+            active.set(active.get() + 1);
+            peak.set(peak.get().max(active.get()));
+            tokio::time::sleep(std::time::Duration::from_millis(if i == 0 {
+                20
+            } else {
+                5
+            }))
+            .await;
+            active.set(active.get() - 1);
+            let mut sample = demo(32, i);
+            sample.load_ms = Some(1.);
+            sample.prefill_ms = Some(10.);
+            sample.decode_ms = Some(200.);
+            sample.input_tokens = Some(5);
+            Ok::<_, Error>(sample)
+        },
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(peak.get(), 2);
+    assert_eq!(run.schema_version, Some(2));
+    for (i, row) in run.rows.iter().enumerate() {
+        assert_eq!(row.first_ms, demo(32, i as u32).first_ms);
+        assert_eq!(
+            row.request_prompt.as_ref().unwrap(),
+            &format!("[Request {}] Hi", i + 1)
+        );
+    }
+    assert_eq!(run.decode_tps, Some(160.));
+    assert_eq!(run.prefill_tps, Some(500.));
+    assert_eq!(run.summary.throughput, 128000. / run.wall_ms.unwrap());
+}
+
+#[tokio::test]
+async fn cancellation_and_partial_failure_never_save() {
+    use std::cell::Cell;
+    let dir = tempfile::tempdir().unwrap();
+    let finished = Cell::new(0);
+    for fail in [false, true] {
+        let task = execute(
+            concurrent(),
+            None,
+            dir.path(),
+            async |_, index| {
+                if index == Some(0) {
+                    finished.set(finished.get() + 1);
+                    return Ok(demo(32, 0));
+                }
+                if fail {
+                    return Err(Error::Invalid("test failure"));
+                }
+                std::future::pending().await
+            },
+            |_| {},
+        );
+        let result = tokio::time::timeout(std::time::Duration::from_millis(20), task).await;
+        if fail {
+            assert!(result.unwrap().is_err())
+        } else {
+            assert!(result.is_err())
+        }
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+    assert_eq!(finished.get(), 2);
+}
+
+#[tokio::test]
+async fn converts_ollama_nanoseconds_and_preserves_sequential_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    let event = r#"{"done":true,"response":"yes","eval_count":2,"prompt_eval_count":3,"load_duration":1200000,"prompt_eval_duration":3000000,"eval_duration":10000000}"#;
+    let api = fake(vec![
+        ("/api/tags", TAGS),
+        ("/api/generate", event),
+        ("/api/generate", event),
+    ])
+    .await;
+    let run = run_local(&api, config(), dir.path(), |_| {}, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(run.median_load_ms, Some(1.2));
+    assert_eq!(run.median_prefill_ms, Some(3.));
+    assert_eq!(run.median_decode_ms, Some(10.));
+    assert_eq!(run.decode_tps, Some(200.));
+    assert_eq!(run.prefill_tps, Some(1000.));
+    assert_eq!(
+        run.summary,
+        inferlab_core::Summary::calculate(&run.rows).unwrap()
+    );
 }

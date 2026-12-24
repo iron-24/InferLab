@@ -5,6 +5,7 @@ use std::io::{self, Write};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = BenchmarkConfig::try_from(RunRequest {
+        workload: Default::default(),
         mode: Runtime::Ollama,
         model: std::env::args()
             .nth(1)

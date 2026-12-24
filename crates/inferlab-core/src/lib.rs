@@ -1,4 +1,4 @@
-//! Shared contracts for sequential benchmarks and Python-compatible history.
+//! Shared contracts for benchmarks and Python-compatible history.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,8 +8,32 @@ pub enum Runtime {
     Ollama,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workload {
+    pub concurrency: u32,
+    pub cold: bool,
+    pub unique_prompts: bool,
+}
+impl Default for Workload {
+    fn default() -> Self {
+        Self {
+            concurrency: 1,
+            cold: false,
+            unique_prompts: false,
+        }
+    }
+}
+impl Workload {
+    fn standard(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunRequest {
+    #[serde(flatten)]
+    pub workload: Workload,
     pub mode: Runtime,
     #[serde(default)]
     pub model: String,
@@ -21,6 +45,8 @@ pub struct RunRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RunRequest")]
 pub struct BenchmarkConfig {
+    #[serde(flatten, skip_serializing_if = "Workload::standard")]
+    workload: Workload,
     mode: Runtime,
     model: String,
     prompt: String,
@@ -29,6 +55,9 @@ pub struct BenchmarkConfig {
 }
 
 impl BenchmarkConfig {
+    pub fn workload(&self) -> Workload {
+        self.workload
+    }
     pub fn mode(&self) -> Runtime {
         self.mode
     }
@@ -58,6 +87,9 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
         if !(1..=4000).contains(&r.prompt.trim().chars().count()) {
             return Err("provide 1–4000 prompt characters");
         }
+        if !(1..=r.count).contains(&r.workload.concurrency) {
+            return Err("concurrency must be between 1 and the request count");
+        }
         let model = match r.mode {
             Runtime::Demo => "Simulator".to_owned(),
             Runtime::Ollama => {
@@ -80,6 +112,7 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
         };
         Ok(Self {
             mode: r.mode,
+            workload: r.workload,
             model,
             prompt: r.prompt,
             count: r.count,
@@ -90,6 +123,15 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RequestSample {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefill_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode_ms: Option<f64>,
+
     /// Elapsed milliseconds until the first nonempty visible chunk.
     pub first_ms: f64,
     pub latency_ms: f64,
@@ -113,6 +155,21 @@ pub struct Summary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BenchmarkResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_load_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_prefill_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_decode_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefill_tps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode_tps: Option<f64>,
+
     pub id: String,
     pub date: String,
     pub config: BenchmarkConfig,

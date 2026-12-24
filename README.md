@@ -37,10 +37,30 @@ To install the command on your Cargo path, run `cargo install --locked --path cr
 | `--runtime` | `ollama` | Choose `ollama` or `demo`. |
 | `--model` | `qwen2.5:0.5b` | Select an installed local tag. Demo ignores this option. |
 | `--prompt` | GPU matrix multiplication question | Repeat the same prompt, up to 4,000 characters. |
-| `--requests` | 5 | Measure 1–50 sequential requests. |
+| `--requests` | 5 | Measure 1–50 requests in total. |
+| `--concurrency` | 1 | Maximum requests in flight, from 1 to the request count. |
+| `--cold` | Off | Skip the excluded greeting. Does not unload a resident model. |
+| `--unique-prompts` | Off | Prefix each prompt with its request number. |
 | `--max-tokens` | 64 | Cap each response at 8–512 tokens. |
 | `-v`, `--verbose` | Off | Preview measured responses live on stderr. |
 | `--json` | Automatic when piped or redirected | Print the full JSON record even in a terminal. |
+
+### Compare concurrency levels
+
+Keep the total request count, model, prompt and token cap fixed. In a shell such as zsh or bash, run the following after installing the CLI.
+
+```sh
+for workers in 1 2 4; do
+  inferlab bench --model qwen2.5:0.5b --requests 20 --max-tokens 64 \
+    --concurrency "$workers" --unique-prompts
+done
+```
+
+Each run sends 20 requests in total. When one finishes, the next starts until the workload is exhausted. Ollama may queue work internally. Compare throughput alongside first-visible and p95 latency to see the cost of extra concurrency. Start small to avoid memory pressure.
+
+For a single request without a warm-up, run `inferlab bench --cold --requests 1`. A cold label only means InferLab skipped the greeting. Check the reported load time because weights may still be resident. Unique prompts use prefixes such as `[Request 1]` and repeat across runs. They change the input and do not guarantee an empty cache.
+
+Press Ctrl+C during a CLI run or click **Cancel benchmark** in the dashboard to stop. Failed or cancelled workloads do not save partial results. Ollama may take time to release pending work.
 
 ### Watch responses while keeping results separate
 
@@ -48,7 +68,7 @@ To install the command on your Cargo path, run `cargo install --locked --path cr
 ./target/debug/inferlab bench --model qwen2.5:0.5b --requests 2 --verbose
 ```
 
-Progress and indented preview text go to stderr. The warm-up response stays hidden. The terminal ends with a separate summary of median first text, median latency, p95 latency and throughput. A slow terminal may skip preview chunks with a warning. Saved responses remain complete. For timing comparisons, leave verbose mode off to minimize display overhead.
+Progress and indented preview text go to stderr. The warm-up response stays hidden. With concurrency above one, only the first response streams to avoid interleaving. The terminal ends with a separate summary of median first text, median latency, p95 latency and throughput. A slow terminal may skip preview chunks with a warning. Saved responses remain complete. For timing comparisons, leave verbose mode off to minimize display overhead.
 
 To watch the preview while saving machine-readable output, redirect stdout only.
 
@@ -87,7 +107,7 @@ cargo run --locked -p inferlab-cli -- serve
 Leave the terminal open and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). Use this exact address because the server checks the host and browser origin. The server listens only on this computer. No Python or separate frontend process is required.
 
 1. Choose **Ollama · Local** and enter a model tag, or choose **Demo** for simulated results. The dashboard downloads missing models automatically.
-2. Set the prompt, request count and maximum output tokens. Click **Run benchmark** and keep the tab open.
+2. Set the prompt, requests, token cap and **Concurrency**. Choose **Warm** or **Cold** under **Start** and repeated or numbered inputs under **Prompt strategy**. Click **Run benchmark** and keep the tab open.
 3. Inspect the latency bars and request details. To compare models, repeat the same settings with a different tag. Click **Open** in history to restore a run or **JSON** to export it.
 4. Press Ctrl+C in the terminal to stop the server.
 
@@ -97,12 +117,26 @@ The dashboard shows the latest 30 valid runs by file modification time. Complete
 
 ## Read the benchmark metrics
 
-One greeting warms up the model. Measured requests repeat your prompt sequentially at temperature 0 and seed 42. Prompt caching can speed up later requests.
+Warm runs exclude one greeting. Measured requests use temperature 0 and seed 42. Prompt caching can speed up later requests.
 
 - **First visible text** measures time to the first nonempty response chunk, including any preceding hidden reasoning.
 - **Full response** measures time through the final event. Both displayed times are medians.
-- **Throughput** divides total output tokens by total request seconds, including prompt processing. Check actual output lengths when comparing models.
+- **Throughput** divides total output tokens by the measured window in seconds, including prompt processing. With one worker the window is summed request latency. With multiple workers it is elapsed wall time from dispatch to completion, so overlapping time counts once. Demo simulates scheduling using synthetic durations. Check actual output lengths when comparing models.
 - **P95 latency** in the JSON export uses nearest rank. At the default five requests, it equals the slowest request.
+
+### Ollama timing breakdown
+
+The CLI summary and dashboard show these metrics when Ollama reports the required fields. Expand **Request details** to see individual timings.
+
+| Metric | Meaning |
+| --- | --- |
+| Load | Median time Ollama reports for loading the model, in ms. |
+| Prefill | Median time processing input tokens, in ms. |
+| Decode | Median time generating output tokens, in ms. |
+| Prefill speed | Total processed input tokens divided by summed prefill seconds. |
+| Decode speed | Total generated tokens divided by summed decode seconds. This measures generation speed per active request, while throughput measures the whole workload. |
+
+JSON records use `schema_version: 2`. Look for `wall_ms`, `median_load_ms`, `median_prefill_ms`, `median_decode_ms`, `prefill_tps` and `decode_tps`. Rows follow submission order and include `request_prompt` for numbered inputs. Missing provider timings or undefined rates are omitted. Older records open with warm, repeated, single-worker defaults.
 
 ## Troubleshooting
 

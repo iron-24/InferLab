@@ -149,7 +149,7 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                 let _ = tx.try_send(Ok(line(json!({"stage":s}))));
             };
             let mut last_pull = None;
-            let result = dashboard_benchmark(
+            let task = dashboard_benchmark(
                 config,
                 &app.dir,
                 |state| match state {
@@ -173,8 +173,9 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                         last_pull = Some(status);
                     }
                 },
-            )
-            .await;
+            );
+            // Closing the response stream cancels all in-flight generation.
+            let result = tokio::select! {biased; _=tx.closed()=>return, result=task=>result};
             drop(permit);
             let event = match result {
                 Ok(r) => json!({"result":r}),

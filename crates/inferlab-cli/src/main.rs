@@ -17,7 +17,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run sequential requests after one excluded warm-up.
+    /// Benchmark a local model with bounded concurrency.
     Bench(Bench),
     /// Serve the local dashboard at http://127.0.0.1:8765.
     Serve,
@@ -48,7 +48,16 @@ struct Bench {
     /// Maximum generated tokens per request (8-512).
     #[arg(long, default_value_t = 64)]
     max_tokens: u32,
-    /// Stream measured model responses to stderr.
+    /// Maximum in-flight requests, up to the request count.
+    #[arg(long, default_value_t = 1)]
+    concurrency: u32,
+    /// Skip warm-up. Does not evict loaded weights.
+    #[arg(long)]
+    cold: bool,
+    /// Prefix each measured prompt with its request number.
+    #[arg(long)]
+    unique_prompts: bool,
+    /// Preview text on stderr (first request only with concurrency > 1).
     #[arg(short, long)]
     verbose: bool,
     /// Print the full JSON record even on a terminal (automatic when piped).
@@ -125,6 +134,11 @@ fn display(rx: mpsc::Receiver<DisplayEvent>) {
 
 async fn run(args: Bench) -> Result<(), RunError> {
     let config = RunRequest {
+        workload: inferlab_core::Workload {
+            concurrency: args.concurrency,
+            cold: args.cold,
+            unique_prompts: args.unique_prompts,
+        },
         mode: match args.runtime {
             Backend::Demo => Runtime::Demo,
             Backend::Ollama => Runtime::Ollama,
@@ -136,21 +150,39 @@ async fn run(args: Bench) -> Result<(), RunError> {
     }
     .try_into()?;
     let (tx, rx) = mpsc::sync_channel(256);
-    let writer = thread::spawn(move || display(rx));
     let mut skipped = false;
-    let result = inferlab_runtimes::benchmark_with_output(
-        config,
-        Path::new("runs"),
-        |state| {
-            let _ = tx.send(DisplayEvent::Progress(state));
-        },
-        |chunk| {
-            if args.verbose && tx.try_send(DisplayEvent::Chunk(chunk.to_owned())).is_err() {
-                skipped = true;
+    if args.verbose && args.concurrency > 1 {
+        eprintln!("Concurrent preview: request 1 only");
+    }
+    let writer = thread::spawn(move || display(rx));
+    let result = {
+        let task = inferlab_runtimes::benchmark_with_output(
+            config,
+            Path::new("runs"),
+            |state| {
+                if args.verbose
+                    && args.concurrency > 1
+                    && matches!(state, BenchmarkState::Running { completed: 1.., .. })
+                {
+                    return;
+                }
+                let _ = tx.send(DisplayEvent::Progress(state));
+            },
+            |chunk| {
+                if args.verbose && tx.try_send(DisplayEvent::Chunk(chunk.to_owned())).is_err() {
+                    skipped = true;
+                }
+            },
+        );
+        tokio::select! {
+            biased;
+            signal = tokio::signal::ctrl_c() => {
+                signal?;
+                Err("Benchmark cancelled".into())
             }
-        },
-    )
-    .await;
+            result = task => result,
+        }
+    };
     drop(tx);
     writer.join().map_err(|_| "display thread failed")?;
     if skipped {
@@ -171,6 +203,33 @@ async fn run(args: Bench) -> Result<(), RunError> {
             run.config.model(),
             run.rows.len()
         )?;
+        writeln!(
+            out,
+            "{} in flight max · {} · {}",
+            args.concurrency,
+            if args.cold {
+                "Cold (no warm-up)"
+            } else {
+                "Warm"
+            },
+            if args.unique_prompts {
+                "Unique prompts"
+            } else {
+                "Repeated prompt"
+            }
+        )?;
+        for (name, value, unit) in [
+            ("Measured window", run.wall_ms, "ms"),
+            ("Median load", run.median_load_ms, "ms"),
+            ("Median prefill", run.median_prefill_ms, "ms"),
+            ("Median decode", run.median_decode_ms, "ms"),
+            ("Prefill speed", run.prefill_tps, "input tok/s"),
+            ("Decode speed", run.decode_tps, "output tok/s"),
+        ] {
+            if let Some(v) = value {
+                writeln!(out, "{name:<20}{v:>9.2} {unit}")?;
+            }
+        }
         writeln!(out, "Median first text   {:>9.1} ms", s.median_first)?;
         writeln!(out, "Median latency      {:>9.1} ms", s.median_latency)?;
         writeln!(out, "P95 latency         {:>9.1} ms", s.p95_latency)?;

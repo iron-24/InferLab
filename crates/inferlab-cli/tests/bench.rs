@@ -65,3 +65,40 @@ fn invalid_arguments_write_no_results() {
     }
     assert!(!dir.path().join("runs").exists());
 }
+
+#[test]
+fn concurrent_demo_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = cli(&dir)
+        .args([
+            "--runtime",
+            "demo",
+            "--requests",
+            "3",
+            "--concurrency",
+            "2",
+            "--cold",
+            "--unique-prompts",
+            "--verbose",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(!err.contains("Warm-up"));
+    assert_eq!(err.matches("Simulated output").count(), 1);
+    let run: inferlab_core::BenchmarkResult = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(run.wall_ms, Some(1763.));
+    assert_eq!(run.config.workload().concurrency, 2);
+    assert_eq!(run.summary.throughput, 123000. / 1763.);
+    for n in ["0", "6"] {
+        assert!(
+            !cli(&dir)
+                .args(["--runtime", "demo", "--concurrency", n])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+}

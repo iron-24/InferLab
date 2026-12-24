@@ -60,8 +60,14 @@ Rust is the sole supported implementation. The CLI, embedded dashboard and works
 
 For release verification, build a clean checkout with `cargo build --locked -p inferlab-cli`, run `cargo test --workspace --locked`, then use `inferlab serve` to run Demo, reopen history and export JSON.
 
-## [ ] 8. Advanced metrics and concurrency
+## [x] 8. Advanced metrics and concurrency
 
 Add separate load, prefill and decode timings where available. Distinguish decode speed from end-to-end throughput. Introduce controlled concurrency, cancellation, unique prompts and warm/cold workload labels. Version future schema changes and retain a legacy reader.
 
 Verify concurrency limits with a fake runtime, measure throughput over wall time for overlapping requests, and test cancellation and partial failures. Compare one-worker results with the sequential baseline.
+
+Implemented bounded request scheduling, cancellation in both interfaces, numbered prompts and optional warm-up. Cold means no greeting and does not force model eviction. Schema v2 records provider timings, aggregate stage rates and the measured window. Legacy runs retain their sequential defaults.
+
+Verified 23 Rust tests, formatting and Clippy. Fake requests exercised the concurrency bound, out-of-order completion, cancellation, failure after partial completion and one-worker compatibility. Chrome verified Demo chart rendering, restored workload settings, export, cancellation and a live four-request Qwen run at concurrency two. Recomputed throughput using elapsed time. A separate Ctrl+C check exited without publishing a partial result.
+
+To repeat the comparison, follow **Compare concurrency levels** and **Ollama timing breakdown** in the README. Restart any existing server after reinstalling because the dashboard is embedded in the binary.

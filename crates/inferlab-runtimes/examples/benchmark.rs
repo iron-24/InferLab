@@ -10,6 +10,7 @@ async fn main() -> Result<(), RunError> {
         Runtime::Ollama
     };
     let config = BenchmarkConfig::try_from(RunRequest {
+        workload: Default::default(),
         mode,
         model,
         prompt: "Explain how a GPU speeds up matrix multiplication in three sentences.".into(),
