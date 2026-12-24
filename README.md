@@ -1,35 +1,61 @@
 # InferLab
 
-## Rust migration
+Measure how quickly a local Ollama model responds. Use the **Rust terminal example** for one streamed answer or the **Python dashboard** for repeated benchmarks, history and JSON export.
 
-Follow the [eight-phase migration guide](docs/rust-migration.md). Phase 1 defines the shared data types. The CLI, server and runtime crates are scaffolds. Use stable Rust with Cargo 1.85+ and run `cargo test --workspace --locked` from this directory.
+## Get started
 
-## Python reference
+Install [Git](https://git-scm.com/downloads), then clone the repository. If you already have a checkout, open a terminal in its root directory.
 
-The following instructions apply to the local Python reference. For a fresh checkout, see [reference and recovery](docs/rust-migration.md#reference-and-recovery).
+```sh
+git clone https://github.com/iron-24/InferLab.git
+cd InferLab
+```
 
-Use Python 3.9+ and a current browser. No pip dependencies.
+For real inference, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
-1. Extract the folder somewhere writable. Open Terminal in the folder.
-2. For real runs, install and open [Ollama](https://ollama.com/download). Demo works without it.
-3. Run `python3 app.py`. If the browser does not open, visit http://127.0.0.1:8765 in your browser.
-4. Leave the default qwen2.5:0.5b tag and click Run benchmark. The first run downloads missing weights through Ollama. Keep the tab open. Stop the server with Ctrl+C when finished.
-5. Try qwen2.5:1.5b with the same prompt and settings. Compare the history rows, inspect actual output lengths and open either run to restore its configuration. JSON exports include the prompt and full outputs.
+To explore without Ollama, skip to the dashboard and select **Demo**.
 
-## Reading the results
+## Stream one answer in the terminal
 
-One warm-up uses a separate greeting prompt. Measured requests repeat your prompt sequentially with temperature 0 and seed 42. Prompt caching can make later requests faster. Use this as a quick warm benchmark. It does not measure quality, cold starts or concurrent capacity.
+Install [stable Rust and Cargo](https://rustup.rs/), then run the following command from the repository root.
 
-- First visible text measures elapsed client time until the first nonempty response chunk. It includes any hidden reasoning and may cover several tokens.
-- Total latency runs through the final streamed event. Both dashboard times are medians.
-- Throughput divides summed Ollama output token counts by summed end-to-end request seconds. It includes prompt processing. Token counts can differ across tokenizers. The token cap is a maximum.
-- JSON includes nearest-rank p95 latency. With five samples this is the maximum. Use more requests for serious comparisons.
-- Demo generates illustrative numbers independent of your prompt and hardware.
+```sh
+cargo run --locked -p inferlab-runtimes --example ollama -- qwen2.5:0.5b
+```
 
-## Local files and troubleshooting
+Cargo downloads dependencies and compiles the example on first use. InferLab asks the model to explain Rust ownership in one sentence, with a 64-token cap. It prints the answer as it arrives, followed by time to first visible text, total time in milliseconds and output token count.
 
-The latest 30 results appear in history. All completed runs remain in runs/ as plaintext JSON including prompts and responses. Delete unwanted files there and refresh. Keep this folder private. Use on a trusted single-user computer.
+This command uses installed weights only and saves no history. The first request may include model loading time.
 
-The app expects Ollama at 127.0.0.1 port 11434. If offline, launch Ollama and refresh. Use local library tags like qwen2.5:0.5b. Namespaced, cloud and remote endpoints are outside this MVP. If a model produces no visible text, try a non-reasoning model or increase the cap. A failed run does not create a completed result.
+## Run repeated benchmarks in the browser
 
-Run `python3 -m unittest` for offline tests of the HTTP workflow and simulated Ollama API.
+Use Python 3.9+ and a current browser. No pip packages are required. The dashboard uses two Python files from the earlier release in Git history. **On a fresh full clone only**, restore them once. Skip this step if you already have local copies, since restoring overwrites them.
+
+```sh
+git restore --source=88377e8 --worktree -- app.py test_app.py
+```
+
+Start the dashboard with `python3 app.py`. If the browser does not open automatically, visit [the local dashboard](http://127.0.0.1:8765).
+
+1. Choose **Ollama · Local** and enter a model tag, or choose **Demo** for simulated results. The dashboard downloads missing models automatically.
+2. Set the prompt, request count and maximum output tokens. Click **Run benchmark** and keep the tab open.
+3. Inspect the latency bars and request details. To compare models, repeat the same settings with a different tag. Click **Open** in history to restore a run or **JSON** to export it.
+4. Press Ctrl+C in the terminal to stop the server.
+
+The dashboard shows the latest 30 runs. Completed runs and exports contain full prompts and responses in plaintext. Keep `runs/` private and remove unwanted JSON files before refreshing.
+
+### Read the dashboard metrics
+
+One greeting warms up the model. Measured requests repeat your prompt sequentially at temperature 0 and seed 42. Prompt caching can speed up later requests.
+
+- **First visible text** measures time to the first nonempty response chunk, including any preceding hidden reasoning.
+- **Full response** measures time through the final event. Both displayed times are medians.
+- **Throughput** divides total output tokens by total request seconds, including prompt processing. Check actual output lengths when comparing models.
+- **P95 latency** in the JSON export uses nearest rank. At the default five requests, it equals the slowest request.
+
+## Troubleshooting
+
+- **Connection failed** — Open Ollama or run `ollama serve` in a separate terminal. InferLab connects to `127.0.0.1:11434`.
+- **Model unavailable** — Check `ollama list`. Use a local library tag without a namespace or cloud suffix.
+- **No visible output** — Try a non-reasoning model or increase the dashboard token cap.
+- **Xcode license error on macOS** — If standalone Command Line Tools are installed, run `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` in the same terminal and retry.

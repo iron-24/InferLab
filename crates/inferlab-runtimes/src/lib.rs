@@ -1,1 +1,210 @@
-//! InferLab runtimes.
+//! Asynchronous local Ollama adapter.
+use inferlab_core::{BenchmarkConfig, RequestSample, Runtime};
+use reqwest::{Client, Response, redirect::Policy};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Ollama request failed (is Ollama running?): {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("invalid Ollama stream: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("Ollama: {0}")]
+    Provider(String),
+    #[error("{0}")]
+    Invalid(&'static str),
+}
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Deserialize)]
+pub struct Model {
+    pub name: String,
+    pub digest: Option<String>,
+    pub remote_host: Option<String>,
+    pub remote_model: Option<String>,
+}
+#[derive(Deserialize)]
+struct Tags {
+    models: Vec<Model>,
+}
+#[derive(Debug, Deserialize)]
+pub struct PullProgress {
+    pub status: String,
+    pub total: Option<u64>,
+    pub completed: Option<u64>,
+}
+#[derive(Deserialize)]
+struct Generation {
+    response: Option<String>,
+    done: Option<bool>,
+    eval_count: Option<u64>,
+    prompt_eval_count: Option<u64>,
+    done_reason: Option<String>,
+}
+
+/// A checked local model and its generation options.
+#[derive(Debug)]
+pub struct Prepared {
+    model: Model,
+    limit: u32,
+}
+impl Prepared {
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+}
+
+#[derive(Clone)]
+pub struct Ollama {
+    client: Client,
+    base: String,
+}
+impl Ollama {
+    pub fn new() -> Result<Self> {
+        Self::local(11434)
+    }
+    fn local(port: u16) -> Result<Self> {
+        Ok(Self {
+            client: Client::builder()
+                .no_proxy()
+                .redirect(Policy::none())
+                .connect_timeout(Duration::from_secs(5))
+                .read_timeout(Duration::from_secs(180))
+                .build()?,
+            base: format!("http://127.0.0.1:{port}/api"),
+        })
+    }
+    pub async fn models(&self) -> Result<Vec<Model>> {
+        Ok(checked(
+            self.client
+                .get(format!("{}/tags", self.base))
+                .send()
+                .await?,
+        )
+        .await?
+        .json::<Tags>()
+        .await?
+        .models)
+    }
+    /// Pulling missing weights requires explicit opt-in.
+    pub async fn prepare(
+        &self,
+        c: &BenchmarkConfig,
+        allow_pull: bool,
+        mut progress: impl FnMut(PullProgress),
+    ) -> Result<Prepared> {
+        if c.mode() != Runtime::Ollama {
+            return Err(Error::Invalid("expected an Ollama configuration"));
+        }
+        let find = |models: Vec<Model>| models.into_iter().find(|m| m.name == c.model());
+        let mut model = find(self.models().await?);
+        if model.is_none() && allow_pull {
+            let res = self
+                .client
+                .post(format!("{}/pull", self.base))
+                .json(&json!({"model":c.model(),"stream":true}))
+                .send()
+                .await?;
+            events(res, |p: PullProgress| {
+                let done = p.status == "success";
+                progress(p);
+                Ok(done.then_some(()))
+            })
+            .await?;
+            model = find(self.models().await?);
+        }
+        let model = model.ok_or(Error::Invalid("model not installed; check ollama list"))?;
+        if model.remote_host.is_some() || model.remote_model.is_some() {
+            return Err(Error::Invalid("select a local model"));
+        }
+        Ok(Prepared {
+            model,
+            limit: c.limit(),
+        })
+    }
+    /// The callback executes inline. Keep it fast during timed runs.
+    pub async fn generate(
+        &self,
+        p: &Prepared,
+        prompt: &str,
+        mut visible: impl FnMut(&str),
+    ) -> Result<RequestSample> {
+        let request=self.client.post(format!("{}/generate",self.base)).json(&json!({"model":p.model.name,"prompt":prompt,"stream":true,"options":{"num_predict":p.limit,"temperature":0,"seed":42}}));
+        let mut first = None;
+        let mut text = String::new();
+        let start = Instant::now();
+        events(request.send().await?, |e: Generation| {
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            if let Some(s) = e.response.filter(|s| !s.is_empty()) {
+                first.get_or_insert(elapsed);
+                text.push_str(&s);
+                visible(&s);
+            }
+            if e.done != Some(true) {
+                return Ok(None);
+            }
+            Ok(Some(RequestSample {
+                first_ms: first.ok_or(Error::Invalid("no visible output"))?,
+                latency_ms: elapsed,
+                tokens: e
+                    .eval_count
+                    .filter(|n| *n > 0)
+                    .ok_or(Error::Invalid("missing output token count"))?,
+                text: std::mem::take(&mut text),
+                reason: e.done_reason,
+                input_tokens: e.prompt_eval_count,
+            }))
+        })
+        .await
+    }
+}
+async fn checked(res: Response) -> Result<Response> {
+    if !res.status().is_success() {
+        let status = res.status();
+        return Err(Error::Provider(format!(
+            "{status}: {}",
+            res.text().await?.chars().take(1000).collect::<String>()
+        )));
+    }
+    Ok(res)
+}
+
+// Frame bytes before decoding so a chunk may split even a UTF-8 character.
+async fn events<E: DeserializeOwned, T>(
+    res: Response,
+    mut consume: impl FnMut(E) -> Result<Option<T>>,
+) -> Result<T> {
+    let mut res = checked(res).await?;
+    let mut line = Vec::new();
+    loop {
+        let chunk = res.chunk().await?;
+        let eof = chunk.is_none();
+        let bytes = chunk.as_deref().unwrap_or(b"\n");
+        for part in bytes.split_inclusive(|b| *b == b'\n') {
+            if line.len() + part.len() > 1024 * 1024 {
+                return Err(Error::Invalid("oversized Ollama event"));
+            }
+            line.extend_from_slice(part);
+            if !line.ends_with(b"\n") {
+                continue;
+            }
+            if !line.iter().all(u8::is_ascii_whitespace) {
+                let event: serde_json::Value = serde_json::from_slice(&line)?;
+                if let Some(error) = event["error"].as_str() {
+                    return Err(Error::Provider(error.into()));
+                }
+                if let Some(result) = consume(serde_json::from_value(event)?)? {
+                    return Ok(result);
+                }
+            }
+            line.clear();
+        }
+        if eof {
+            return Err(Error::Invalid("incomplete Ollama stream"));
+        }
+    }
+}
+#[cfg(test)]
+mod tests;

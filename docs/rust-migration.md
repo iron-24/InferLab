@@ -8,11 +8,15 @@ Create four Cargo packages. Core owns configuration, request samples, summaries,
 
 Run `cargo test --workspace`, `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`. Check invalid inputs and round-trip a synthetic Python-format run through Rust. Leave execution for later phases.
 
-## [ ] 2. Ollama client
+## [x] 2. Ollama client
 
 Implement model discovery, local tag checks, missing-model pulls and streamed generation in inferlab-runtimes. Use the local Ollama endpoint. Decode newline-delimited JSON across arbitrary network chunks. Report the first nonempty visible response separately from the final event.
 
 Verify against a fake server with split chunks, pull progress, errors, missing completion and empty output. No model download should be required for tests.
+
+Verified with `cargo test --workspace --locked --offline` after dependencies were fetched. Four runtime tests cover one-byte HTTP chunks, UTF-8, progress, remote model rejection and failure paths. A live request to the installed qwen2.5:0.5b also completed. Real downloads were simulated in tests.
+
+To repeat the live check, start Ollama, run `ollama list`, then run `cargo run --locked -p inferlab-runtimes --example ollama -- qwen2.5:0.5b`. Substitute another installed local library tag if needed. Expect streamed text, first-visible and total milliseconds, and an output token count. The example disables pulls and writes no history. Phase 3 should use an empty output callback for timed samples to avoid measuring console writes.
 
 ## [ ] 3. Benchmark engine and metrics
 
