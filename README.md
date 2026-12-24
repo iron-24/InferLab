@@ -1,6 +1,6 @@
 # InferLab
 
-Measure how quickly a local Ollama model responds. Use the **Rust terminal example** for one streamed answer or the **Python dashboard** for repeated benchmarks, history and JSON export.
+Measure how quickly a local Ollama model responds. Run a benchmark in the terminal or use the Python dashboard to customize the workload and inspect saved results.
 
 ## Get started
 
@@ -13,17 +13,35 @@ cd InferLab
 
 For real inference, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
-To explore without Ollama, skip to the dashboard and select **Demo**.
+## Benchmark in the terminal
+
+Install [stable Rust and Cargo](https://rustup.rs/). From the repository root, run either command. Cargo downloads dependencies and compiles the example on first use.
+
+**Installed model** (no automatic model downloads)
+
+```sh
+cargo run --locked -p inferlab-runtimes --example benchmark -- qwen2.5:0.5b
+```
+
+**Simulated measurements** (no Ollama required)
+
+```sh
+cargo run --locked -p inferlab-runtimes --example benchmark -- demo
+```
+
+The real benchmark excludes one greeting warm-up, then asks the model to explain GPU matrix multiplication five times with a 64-token cap. It prints median first-visible and total times, p95 latency and end-to-end output throughput. Replace the tag to compare a second model under the same settings.
+
+Each completed benchmark saves a JSON file under `runs/` in the current directory. The printed path identifies the file. It contains the prompt and full responses in plaintext. Demo produces synthetic results independent of your hardware.
 
 ## Stream one answer in the terminal
 
-Install [stable Rust and Cargo](https://rustup.rs/), then run the following command from the repository root.
+To inspect generated text without saving a benchmark, run this command.
 
 ```sh
 cargo run --locked -p inferlab-runtimes --example ollama -- qwen2.5:0.5b
 ```
 
-Cargo downloads dependencies and compiles the example on first use. InferLab asks the model to explain Rust ownership in one sentence, with a 64-token cap. It prints the answer as it arrives, followed by time to first visible text, total time in milliseconds and output token count.
+InferLab asks the model to explain Rust ownership in one sentence, with a 64-token cap. It prints the answer as it arrives, followed by time to first visible text, total time in milliseconds and output token count.
 
 This command uses installed weights only and saves no history. The first request may include model loading time.
 
@@ -44,7 +62,7 @@ Start the dashboard with `python3 app.py`. If the browser does not open automati
 
 The dashboard shows the latest 30 runs. Completed runs and exports contain full prompts and responses in plaintext. Keep `runs/` private and remove unwanted JSON files before refreshing.
 
-### Read the dashboard metrics
+## Read the benchmark metrics
 
 One greeting warms up the model. Measured requests repeat your prompt sequentially at temperature 0 and seed 42. Prompt caching can speed up later requests.
 

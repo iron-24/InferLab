@@ -18,11 +18,15 @@ Verified with `cargo test --workspace --locked --offline` after dependencies wer
 
 To repeat the live check, start Ollama, run `ollama list`, then run `cargo run --locked -p inferlab-runtimes --example ollama -- qwen2.5:0.5b`. Substitute another installed local library tag if needed. Expect streamed text, first-visible and total milliseconds, and an output token count. The example disables pulls and writes no history. Phase 3 should use an empty output callback for timed samples to avoid measuring console writes.
 
-## [ ] 3. Benchmark engine and metrics
+## [x] 3. Benchmark engine and metrics
 
 Port Demo and sequential execution. Exclude one greeting warm-up, then repeat the prompt with seed 42 and temperature 0. Measure with a monotonic clock. Save completed runs atomically. Keep failed runs out of history.
 
 Check fixed samples by hand. Use median first-visible and total milliseconds, nearest-rank p95 latency and total output tokens divided by summed request seconds. Test odd and even sample counts and a failed stream.
+
+Verified with 12 workspace tests, including invalid inputs, nearest rank at 20 requests, greeting exclusion, deterministic Demo persistence and interruption during the second measured response. The live qwen2.5:0.5b run produced five rows. Independent calculations from the JSON matched all four summary metrics.
+
+Repeat with `cargo run --locked -p inferlab-runtimes --example benchmark -- qwen2.5:0.5b` or substitute `demo`. The example uses installed models only. The CLI can reuse `inferlab_runtimes::benchmark` with a validated config, history directory and progress callback.
 
 ## [ ] 4. CLI
 

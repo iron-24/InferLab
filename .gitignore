@@ -10,3 +10,6 @@ __pycache__/
 
 # Cargo
 /target/
+
+# Private benchmark history
+/runs/*.json

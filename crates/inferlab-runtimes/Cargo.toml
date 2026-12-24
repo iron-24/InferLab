@@ -13,3 +13,4 @@ thiserror = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros","rt","net","io-util"] }
+tempfile = "3"

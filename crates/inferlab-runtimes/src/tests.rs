@@ -170,3 +170,90 @@ async fn rejects_failed_or_unfinished_pull() {
         );
     }
 }
+
+#[tokio::test]
+async fn demo_persists_only_measured_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = RunRequest {
+        mode: Runtime::Demo,
+        model: String::new(),
+        prompt: "demo".into(),
+        limit: 64,
+        count: 5,
+    }
+    .try_into()
+    .unwrap();
+    let mut states = Vec::new();
+    let run = benchmark(c, dir.path(), |state| states.push(state))
+        .await
+        .unwrap();
+    assert_eq!(states[1], BenchmarkState::WarmingUp);
+    assert_eq!(states.len(), 7);
+    assert_eq!(run.rows.len(), 5);
+    assert_eq!(run.summary.median_first, 94.);
+    assert_eq!(run.rows[0].latency_ms, 814.);
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    let file = std::fs::File::open(dir.path().join(format!("{}.json", run.id))).unwrap();
+    let saved: BenchmarkResult = serde_json::from_reader(file).unwrap();
+    assert_eq!(saved.rows, run.rows);
+    assert_eq!(saved.config, run.config);
+}
+
+#[tokio::test]
+async fn incomplete_second_sample_leaves_history_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = RunRequest {
+        mode: Runtime::Ollama,
+        model: "test".into(),
+        prompt: "Hi".into(),
+        limit: 32,
+        count: 2,
+    }
+    .try_into()
+    .unwrap();
+    let good = r#"{"response":"ok","done":true,"eval_count":1}"#;
+    let api = fake(vec![
+        ("/api/tags", TAGS),
+        ("/api/generate", good),
+        ("/api/generate", good),
+        ("/api/generate", r#"{"response":"incomplete"}"#),
+    ])
+    .await;
+    let error = run_local(&api, c, dir.path(), |_| {}).await.unwrap_err();
+    assert!(error.to_string().contains("incomplete"));
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+#[tokio::test]
+async fn excludes_greeting_and_repeats_workload() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut calls = vec![];
+    let run = sequential(
+        RunRequest {
+            mode: Runtime::Ollama,
+            model: "test".into(),
+            prompt: "Hi".into(),
+            count: 2,
+            limit: 32,
+        }
+        .try_into()
+        .unwrap(),
+        None,
+        dir.path(),
+        async |prompt, i| {
+            calls.push((prompt.to_owned(), i));
+            Ok::<_, Error>(demo(32, i.unwrap_or(1)))
+        },
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        calls,
+        vec![
+            ("Write a short greeting.".into(), None),
+            ("Hi".into(), Some(0)),
+            ("Hi".into(), Some(1))
+        ]
+    );
+    assert_eq!(run.rows, vec![demo(32, 0), demo(32, 1)]);
+}

@@ -133,3 +133,4 @@ pub enum BenchmarkState {
     Failed(String),
     Cancelled,
 }
+pub mod benchmark;

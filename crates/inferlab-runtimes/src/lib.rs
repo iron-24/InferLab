@@ -208,3 +208,62 @@ async fn events<E: DeserializeOwned, T>(
 }
 #[cfg(test)]
 mod tests;
+
+use inferlab_core::{
+    BenchmarkResult, BenchmarkState,
+    benchmark::{RunError, sequential},
+};
+use std::path::Path;
+
+/// Runs installed models only. Demo never connects to Ollama.
+pub async fn benchmark(
+    config: BenchmarkConfig,
+    dir: &Path,
+    mut progress: impl FnMut(BenchmarkState),
+) -> std::result::Result<BenchmarkResult, RunError> {
+    progress(BenchmarkState::Preparing);
+    match config.mode() {
+        Runtime::Demo => {
+            let limit = config.limit();
+            sequential(
+                config,
+                None,
+                dir,
+                async |_, index| Ok::<_, Error>(demo(limit, index.unwrap_or_default())),
+                progress,
+            )
+            .await
+        }
+        Runtime::Ollama => run_local(&Ollama::new()?, config, dir, progress).await,
+    }
+}
+
+async fn run_local(
+    client: &Ollama,
+    config: BenchmarkConfig,
+    dir: &Path,
+    progress: impl FnMut(BenchmarkState),
+) -> std::result::Result<BenchmarkResult, RunError> {
+    let prepared = client.prepare(&config, false, |_| {}).await?;
+    sequential(
+        config,
+        prepared.model().digest.clone(),
+        dir,
+        async |prompt, _| client.generate(&prepared, prompt, |_| {}).await,
+        progress,
+    )
+    .await
+}
+
+fn demo(limit: u32, i: u32) -> RequestSample {
+    let first_ms = [94., 86., 109., 91., 98.][i as usize % 5];
+    let tokens = limit.min(40 + i % 8);
+    RequestSample {
+        first_ms,
+        latency_ms: first_ms + f64::from(tokens * (18 + i % 4)),
+        tokens: tokens.into(),
+        text: "Simulated output. No model was called.".into(),
+        reason: None,
+        input_tokens: None,
+    }
+}
