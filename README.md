@@ -1,5 +1,13 @@
 # InferLab
 
+## Rust migration
+
+Follow the [eight-phase migration guide](docs/rust-migration.md). Phase 1 defines the shared data types. The CLI, server and runtime crates are scaffolds. Use stable Rust with Cargo 1.85+ and run `cargo test --workspace --locked` from this directory.
+
+## Python reference
+
+The following instructions apply to the local Python reference. For a fresh checkout, see [reference and recovery](docs/rust-migration.md#reference-and-recovery).
+
 Use Python 3.9+ and a current browser. No pip dependencies.
 
 1. Extract the folder somewhere writable. Open Terminal in the folder.

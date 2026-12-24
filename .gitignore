@@ -2,3 +2,11 @@
 /AGENTS.md
 /agents/
 /.agents/
+
+# Local Python reference
+/app.py
+/test_app.py
+__pycache__/
+
+# Cargo
+/target/
