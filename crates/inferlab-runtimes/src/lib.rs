@@ -259,9 +259,36 @@ async fn run_local(
     config: BenchmarkConfig,
     dir: &Path,
     progress: impl FnMut(BenchmarkState),
-    mut visible: impl FnMut(&str),
+    visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
     let prepared = client.prepare(&config, false, |_| {}).await?;
+    run_prepared(client, prepared, config, dir, progress, visible).await
+}
+
+/// The dashboard offers automatic downloads. The CLI stays installed-only.
+pub async fn dashboard_benchmark(
+    config: BenchmarkConfig,
+    dir: &Path,
+    mut progress: impl FnMut(BenchmarkState),
+    pull: impl FnMut(PullProgress),
+) -> std::result::Result<BenchmarkResult, RunError> {
+    if config.mode() == Runtime::Demo {
+        return benchmark(config, dir, progress).await;
+    }
+    progress(BenchmarkState::Preparing);
+    let client = Ollama::new()?;
+    let prepared = client.prepare(&config, true, pull).await?;
+    run_prepared(&client, prepared, config, dir, progress, |_| {}).await
+}
+
+async fn run_prepared(
+    client: &Ollama,
+    prepared: Prepared,
+    config: BenchmarkConfig,
+    dir: &Path,
+    progress: impl FnMut(BenchmarkState),
+    mut visible: impl FnMut(&str),
+) -> std::result::Result<BenchmarkResult, RunError> {
     sequential(
         config,
         prepared.model().digest.clone(),

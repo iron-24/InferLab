@@ -19,6 +19,8 @@ struct Cli {
 enum Command {
     /// Run sequential requests after one excluded warm-up.
     Bench(Bench),
+    /// Serve the local dashboard at http://127.0.0.1:8765.
+    Serve,
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Backend {
@@ -56,8 +58,11 @@ struct Bench {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let Command::Bench(args) = Cli::parse().command;
-    match run(args).await {
+    let result = match Cli::parse().command {
+        Command::Bench(args) => run(args).await,
+        Command::Serve => inferlab_server::serve().await.map_err(Into::into),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("inferlab: {e}");

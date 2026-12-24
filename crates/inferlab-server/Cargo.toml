@@ -5,3 +5,14 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum = "0.8"
+inferlab-core = { path = "../inferlab-core" }
+inferlab-runtimes = { path = "../inferlab-runtimes" }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "sync", "rt"] }
+tokio-stream = "0.1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }

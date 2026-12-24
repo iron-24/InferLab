@@ -36,30 +36,32 @@ Verify Demo works offline, JSON parses, and invalid flags or failed requests ret
 
 Verified with 15 workspace tests and a two-request local Qwen run. The CLI displays a terminal summary and emits the full JSON record when redirected or given `--json`. Progress and optional `--verbose` previews use stderr. A bounded queue isolates terminal writes from generation. Tests cover omitted warm-up text, chunk order, JSON separation and validation. A missing local tag returned nonzero with empty stdout and no new history file.
 
-## [ ] 5. HTTP server and dashboard
+## [x] 5. HTTP server and dashboard
 
 Add `inferlab serve` with Axum on 127.0.0.1:8765. Serve index.html and preserve GET /models, GET /history and POST /run with newline-delimited progress and result events. Keep host and origin checks, request size limits and single-run exclusion.
 
 Run Demo in a browser, inspect the chart, reopen a history row, verify restored settings and export JSON. Test overlapping runs and invalid origins.
 
-## [ ] 6. Behavioral parity
+Verified with 19 Rust tests and 3 Python reference tests. HTTP tests cover streamed Demo events, history, invalid hosts and origins, request size and content type, and busy-slot rejection and recovery. In a temporary directory, Chrome displayed the Demo chart, restored the saved settings after reload and exported JSON. An installed qwen2.5:0.5b also completed a dashboard run.
+
+Repeat with `inferlab serve` at http://127.0.0.1:8765. The HTML is embedded at build time. Rebuild after editing index.html. Use separate working directories for parity tests and stop one server before starting the other.
+
+## [x] 6. Behavioral parity
 
 Use synthetic prompts, a fake Ollama service and isolated run directories for both implementations. Compare defaults, validation, event order, errors, summaries and history. Normalize IDs, timestamps and host values. Use fixed timing inputs for exact metric comparisons.
 
 Require passing contract tests and successful reads of older Demo and Ollama JSON. Smoke-test a local model when available and record any skipped checks. Never commit personal prompts or outputs.
 
-## [ ] 7. Retire Python
+Verified identical dashboard HTML, exact four- and five-sample Demo results, simulated pull and generation requests, progress order, 13 error cases, and loading Python Demo and Ollama history. Fixed repeated Rust pull progress notifications. Both engines passed the live smoke check. Timing summaries are independently recalculated per run. Error wording, host strings, IDs, timestamps and live response times need not match. This check covers the shared workflows, not every malformed input or runtime failure.
 
-After parity, switch the README and release instructions to Rust. Remove remaining Python dependencies from development workflows. Retain Git history as the reference. Keep private local copies until the owner chooses to remove them.
+## [x] 7. Retire Python
 
-Verify a fresh checkout can build, run Demo, export a result and reopen history without Python.
+Rust is the sole supported implementation. The CLI, embedded dashboard and workspace tests run without Python. The previous Python implementation remains available in Git at commit 88377e8.
+
+For release verification, build a clean checkout with `cargo build --locked -p inferlab-cli`, run `cargo test --workspace --locked`, then use `inferlab serve` to run Demo, reopen history and export JSON.
 
 ## [ ] 8. Advanced metrics and concurrency
 
 Add separate load, prefill and decode timings where available. Distinguish decode speed from end-to-end throughput. Introduce controlled concurrency, cancellation, unique prompts and warm/cold workload labels. Version future schema changes and retain a legacy reader.
 
 Verify concurrency limits with a fake runtime, measure throughput over wall time for overlapping requests, and test cancellation and partial failures. Compare one-worker results with the sequential baseline.
-
-## Reference and recovery
-
-The Python baseline is commit 88377e8. Local app.py and test_app.py stay at the project root alongside index.html. Run `python3 -B -m unittest` there. On a fresh checkout, restore missing reference files with `git restore --source=88377e8 --worktree -- app.py test_app.py` only if neither file has local changes.

@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+inferlab-server = { path = "../inferlab-server" }
 clap = { version = "4", features = ["derive"] }
 inferlab-core = { path = "../inferlab-core" }
 inferlab-runtimes = { path = "../inferlab-runtimes" }

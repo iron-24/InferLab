@@ -1,6 +1,6 @@
 # InferLab
 
-Measure how quickly a local Ollama model responds. Customize a benchmark in the terminal or use the Python dashboard to explore saved results.
+Measure how quickly a local Ollama model responds. Customize a benchmark in the terminal or use the browser dashboard to explore saved results.
 
 ## Get started
 
@@ -70,22 +70,30 @@ InferLab asks the model to explain Rust ownership in one sentence, with a 64-tok
 
 This command uses installed weights only and saves no history. The first request may include model loading time.
 
-## Run repeated benchmarks in the browser
+## Run the HTTP server and dashboard
 
-Use Python 3.9+ and a current browser. No pip packages are required. The dashboard uses two Python files from the earlier release in Git history. **On a fresh full clone only**, restore them once. Skip this step if you already have local copies, since restoring overwrites them.
+The Rust executable includes the dashboard. You only need a current browser and the CLI. If you already installed InferLab, start the server from the directory whose `runs/` history you want to see.
 
 ```sh
-git restore --source=88377e8 --worktree -- app.py test_app.py
+inferlab serve
 ```
 
-Start the dashboard with `python3 app.py`. If the browser does not open automatically, visit [the local dashboard](http://127.0.0.1:8765).
+To build and start directly from a checkout with [stable Rust and Cargo](https://rustup.rs/), use this alternative from the repository root.
+
+```sh
+cargo run --locked -p inferlab-cli -- serve
+```
+
+Leave the terminal open and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). Use this exact address because the server checks the host and browser origin. The server listens only on this computer. No Python or separate frontend process is required.
 
 1. Choose **Ollama · Local** and enter a model tag, or choose **Demo** for simulated results. The dashboard downloads missing models automatically.
 2. Set the prompt, request count and maximum output tokens. Click **Run benchmark** and keep the tab open.
 3. Inspect the latency bars and request details. To compare models, repeat the same settings with a different tag. Click **Open** in history to restore a run or **JSON** to export it.
 4. Press Ctrl+C in the terminal to stop the server.
 
-The dashboard shows the latest 30 runs. Completed runs and exports contain full prompts and responses in plaintext. Keep `runs/` private and remove unwanted JSON files before refreshing.
+Only one dashboard benchmark can run at a time. CLI and dashboard runs share history when started in the same directory. Refresh the page after a CLI benchmark to see it.
+
+The dashboard shows the latest 30 valid runs by file modification time. Completed runs and exports contain full prompts and responses in plaintext. Keep `runs/` private and remove unwanted JSON files before refreshing.
 
 ## Read the benchmark metrics
 
@@ -97,6 +105,9 @@ One greeting warms up the model. Measured requests repeat your prompt sequential
 - **P95 latency** in the JSON export uses nearest rank. At the default five requests, it equals the slowest request.
 
 ## Troubleshooting
+
+- **Unknown serve command** — Reinstall from the checkout with `cargo install --locked --path crates/inferlab-cli`.
+- **Address already in use** — Stop the server using port 8765 before starting another one.
 
 - **Connection failed** — Open Ollama or run `ollama serve` in a separate terminal. InferLab connects to `127.0.0.1:11434`.
 - **Model unavailable** — Check `ollama list`. Use a local library tag without a namespace or cloud suffix.
