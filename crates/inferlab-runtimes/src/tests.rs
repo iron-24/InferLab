@@ -219,7 +219,9 @@ async fn incomplete_second_sample_leaves_history_empty() {
         ("/api/generate", r#"{"response":"incomplete"}"#),
     ])
     .await;
-    let error = run_local(&api, c, dir.path(), |_| {}).await.unwrap_err();
+    let error = run_local(&api, c, dir.path(), |_| {}, |_| {})
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("incomplete"));
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);
 }
@@ -256,4 +258,34 @@ async fn excludes_greeting_and_repeats_workload() {
         ]
     );
     assert_eq!(run.rows, vec![demo(32, 0), demo(32, 1)]);
+}
+
+#[tokio::test]
+async fn preview_excludes_warmup_and_preserves_chunks() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = fake(vec![
+        ("/api/tags", TAGS),
+        (
+            "/api/generate",
+            r#"{"response":"warmup","eval_count":1,"done":true}"#,
+        ),
+        (
+            "/api/generate",
+            r#"{"response":"Hello"}
+{"response":" world","done":true,"eval_count":2}"#,
+        ),
+    ])
+    .await;
+    let mut chunks = vec![];
+    let run = run_local(
+        &api,
+        config(),
+        dir.path(),
+        |_| {},
+        |s| chunks.push(s.to_owned()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(chunks, ["Hello", " world"]);
+    assert_eq!(run.rows[0].text, chunks.concat());
 }

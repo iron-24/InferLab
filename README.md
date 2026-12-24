@@ -1,6 +1,6 @@
 # InferLab
 
-Measure how quickly a local Ollama model responds. Run a benchmark in the terminal or use the Python dashboard to customize the workload and inspect saved results.
+Measure how quickly a local Ollama model responds. Customize a benchmark in the terminal or use the Python dashboard to explore saved results.
 
 ## Get started
 
@@ -13,25 +13,50 @@ cd InferLab
 
 For real inference, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
-## Benchmark in the terminal
+## Run the CLI
 
-Install [stable Rust and Cargo](https://rustup.rs/). From the repository root, run either command. Cargo downloads dependencies and compiles the example on first use.
-
-**Installed model** (no automatic model downloads)
+Install [stable Rust and Cargo](https://rustup.rs/). From the repository root, build the CLI and try a simulated run. Demo needs no Ollama installation and produces synthetic measurements.
 
 ```sh
-cargo run --locked -p inferlab-runtimes --example benchmark -- qwen2.5:0.5b
+cargo build --locked -p inferlab-cli
+./target/debug/inferlab bench --runtime demo
 ```
 
-**Simulated measurements** (no Ollama required)
+For a real benchmark, start Ollama and use an installed tag. The CLI never downloads model weights. This example runs one excluded greeting and five measured requests.
 
 ```sh
-cargo run --locked -p inferlab-runtimes --example benchmark -- demo
+./target/debug/inferlab bench --model qwen2.5:0.5b \
+  --prompt "Explain matrix multiplication in one sentence." \
+  --requests 5 --max-tokens 64
 ```
 
-The real benchmark excludes one greeting warm-up, then asks the model to explain GPU matrix multiplication five times with a 64-token cap. It prints median first-visible and total times, p95 latency and end-to-end output throughput. Replace the tag to compare a second model under the same settings.
+To install the command on your Cargo path, run `cargo install --locked --path crates/inferlab-cli`. You can then use `inferlab bench` from any directory. Run `inferlab bench --help` to see all options.
 
-Each completed benchmark saves a JSON file under `runs/` in the current directory. The printed path identifies the file. It contains the prompt and full responses in plaintext. Demo produces synthetic results independent of your hardware.
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--runtime` | `ollama` | Choose `ollama` or `demo`. |
+| `--model` | `qwen2.5:0.5b` | Select an installed local tag. Demo ignores this option. |
+| `--prompt` | GPU matrix multiplication question | Repeat the same prompt, up to 4,000 characters. |
+| `--requests` | 5 | Measure 1–50 sequential requests. |
+| `--max-tokens` | 64 | Cap each response at 8–512 tokens. |
+| `-v`, `--verbose` | Off | Preview measured responses live on stderr. |
+| `--json` | Automatic when piped or redirected | Print the full JSON record even in a terminal. |
+
+### Watch responses while keeping results separate
+
+```sh
+./target/debug/inferlab bench --model qwen2.5:0.5b --requests 2 --verbose
+```
+
+Progress and indented preview text go to stderr. The warm-up response stays hidden. The terminal ends with a separate summary of median first text, median latency, p95 latency and throughput. A slow terminal may skip preview chunks with a warning. Saved responses remain complete. For timing comparisons, leave verbose mode off to minimize display overhead.
+
+To watch the preview while saving machine-readable output, redirect stdout only.
+
+```sh
+./target/debug/inferlab bench --model qwen2.5:0.5b --verbose > result.json
+```
+
+The redirected file contains one JSON object including the configuration, per-request responses and metrics. Invalid arguments and failed requests return a nonzero exit code with diagnostics on stderr. Each successful run also writes `runs/<id>.json` under the current directory. Keep these files private because they contain plaintext prompts and responses.
 
 ## Stream one answer in the terminal
 

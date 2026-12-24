@@ -219,7 +219,17 @@ use std::path::Path;
 pub async fn benchmark(
     config: BenchmarkConfig,
     dir: &Path,
+    progress: impl FnMut(BenchmarkState),
+) -> std::result::Result<BenchmarkResult, RunError> {
+    benchmark_with_output(config, dir, progress, |_| {}).await
+}
+
+/// Forwards measured response chunks only. Keep this callback nonblocking.
+pub async fn benchmark_with_output(
+    config: BenchmarkConfig,
+    dir: &Path,
     mut progress: impl FnMut(BenchmarkState),
+    mut visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
     progress(BenchmarkState::Preparing);
     match config.mode() {
@@ -229,12 +239,18 @@ pub async fn benchmark(
                 config,
                 None,
                 dir,
-                async |_, index| Ok::<_, Error>(demo(limit, index.unwrap_or_default())),
+                async |_, index| {
+                    let row = demo(limit, index.unwrap_or_default());
+                    if index.is_some() {
+                        visible(&row.text);
+                    }
+                    Ok::<_, Error>(row)
+                },
                 progress,
             )
             .await
         }
-        Runtime::Ollama => run_local(&Ollama::new()?, config, dir, progress).await,
+        Runtime::Ollama => run_local(&Ollama::new()?, config, dir, progress, visible).await,
     }
 }
 
@@ -243,13 +259,22 @@ async fn run_local(
     config: BenchmarkConfig,
     dir: &Path,
     progress: impl FnMut(BenchmarkState),
+    mut visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
     let prepared = client.prepare(&config, false, |_| {}).await?;
     sequential(
         config,
         prepared.model().digest.clone(),
         dir,
-        async |prompt, _| client.generate(&prepared, prompt, |_| {}).await,
+        async |prompt, index| {
+            client
+                .generate(&prepared, prompt, |chunk| {
+                    if index.is_some() {
+                        visible(chunk)
+                    }
+                })
+                .await
+        },
         progress,
     )
     .await

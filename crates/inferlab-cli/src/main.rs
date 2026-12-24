@@ -1,4 +1,181 @@
-//! InferLab cli.
-fn main() {
-    eprintln!("InferLab workspace scaffold. Benchmark commands arrive in phase 4.");
+use clap::{Parser, Subcommand, ValueEnum};
+use inferlab_core::{BenchmarkState, RunRequest, Runtime, benchmark::RunError};
+use std::{
+    io::{self, IsTerminal, Write},
+    path::Path,
+    process::ExitCode,
+    sync::mpsc,
+    thread,
+};
+
+#[derive(Parser)]
+#[command(name = "inferlab", version, about = "Benchmark local inference")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run sequential requests after one excluded warm-up.
+    Bench(Bench),
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Backend {
+    Ollama,
+    Demo,
+}
+
+#[derive(clap::Args)]
+struct Bench {
+    /// Demo uses synthetic measurements without Ollama.
+    #[arg(long, value_enum, default_value = "ollama")]
+    runtime: Backend,
+    /// Installed local Ollama tag. No automatic downloads.
+    #[arg(long, default_value = "qwen2.5:0.5b")]
+    model: String,
+    /// Workload repeated for each measured request.
+    #[arg(
+        long,
+        default_value = "Explain how a GPU speeds up matrix multiplication in three sentences."
+    )]
+    prompt: String,
+    /// Number of measured requests (1-50).
+    #[arg(long, default_value_t = 5)]
+    requests: u32,
+    /// Maximum generated tokens per request (8-512).
+    #[arg(long, default_value_t = 64)]
+    max_tokens: u32,
+    /// Stream measured model responses to stderr.
+    #[arg(short, long)]
+    verbose: bool,
+    /// Print the full JSON record even on a terminal (automatic when piped).
+    #[arg(long)]
+    json: bool,
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    let Command::Bench(args) = Cli::parse().command;
+    match run(args).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("inferlab: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+enum DisplayEvent {
+    Progress(BenchmarkState),
+    Chunk(String),
+}
+
+// Keep slow terminal writes off the inference task. Only preview chunks
+// may be dropped under backpressure; the saved response is always complete.
+fn display(rx: mpsc::Receiver<DisplayEvent>) {
+    let mut err = io::stderr().lock();
+    let mut streaming = false;
+    for event in rx {
+        match event {
+            DisplayEvent::Progress(state) => {
+                if streaming {
+                    let _ = writeln!(err);
+                    streaming = false;
+                }
+                match state {
+                    BenchmarkState::WarmingUp => {
+                        let _ = writeln!(err, "Warm-up (excluded)");
+                    }
+                    BenchmarkState::Running { completed, total } => {
+                        let _ = writeln!(err, "Request {}/{total}", completed + 1);
+                    }
+                    _ => {}
+                }
+            }
+            DisplayEvent::Chunk(chunk) => {
+                if !streaming {
+                    let _ = write!(err, "  │ ");
+                    streaming = true;
+                }
+                for ch in chunk.chars() {
+                    match ch {
+                        '\n' => {
+                            let _ = write!(err, "\n  │ ");
+                        }
+                        c if !c.is_control() => {
+                            let _ = write!(err, "{c}");
+                        }
+                        _ => {}
+                    }
+                }
+                let _ = err.flush();
+            }
+        }
+    }
+    if streaming {
+        let _ = writeln!(err);
+    }
+}
+
+async fn run(args: Bench) -> Result<(), RunError> {
+    let config = RunRequest {
+        mode: match args.runtime {
+            Backend::Demo => Runtime::Demo,
+            Backend::Ollama => Runtime::Ollama,
+        },
+        model: args.model,
+        prompt: args.prompt,
+        count: args.requests,
+        limit: args.max_tokens,
+    }
+    .try_into()?;
+    let (tx, rx) = mpsc::sync_channel(256);
+    let writer = thread::spawn(move || display(rx));
+    let mut skipped = false;
+    let result = inferlab_runtimes::benchmark_with_output(
+        config,
+        Path::new("runs"),
+        |state| {
+            let _ = tx.send(DisplayEvent::Progress(state));
+        },
+        |chunk| {
+            if args.verbose && tx.try_send(DisplayEvent::Chunk(chunk.to_owned())).is_err() {
+                skipped = true;
+            }
+        },
+    )
+    .await;
+    drop(tx);
+    writer.join().map_err(|_| "display thread failed")?;
+    if skipped {
+        eprintln!(
+            "Slow preview output: some live text was skipped. Recorded responses are unaffected."
+        );
+    }
+    let run = result?;
+    let s = &run.summary;
+    let mut out = io::stdout().lock();
+    if args.json || !out.is_terminal() {
+        serde_json::to_writer(&mut out, &run)?;
+        writeln!(out)?;
+    } else {
+        writeln!(
+            out,
+            "\nBenchmark results   {}   ·   {} requests",
+            run.config.model(),
+            run.rows.len()
+        )?;
+        writeln!(out, "Median first text   {:>9.1} ms", s.median_first)?;
+        writeln!(out, "Median latency      {:>9.1} ms", s.median_latency)?;
+        writeln!(out, "P95 latency         {:>9.1} ms", s.p95_latency)?;
+        writeln!(
+            out,
+            "Throughput          {:>9.2} output tok/s",
+            s.throughput
+        )?;
+        writeln!(out, "Saved runs/{}.json", run.id)?;
+    }
+    out.flush()?;
+    Ok(())
 }

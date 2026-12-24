@@ -28,11 +28,13 @@ Verified with 12 workspace tests, including invalid inputs, nearest rank at 20 r
 
 Repeat with `cargo run --locked -p inferlab-runtimes --example benchmark -- qwen2.5:0.5b` or substitute `demo`. The example uses installed models only. The CLI can reuse `inferlab_runtimes::benchmark` with a validated config, history directory and progress callback.
 
-## [ ] 4. CLI
+## [x] 4. CLI
 
 Implement `inferlab bench` with runtime, model, prompt, request count and token cap. Send progress to stderr and machine-readable results to stdout. Use the shared configuration validator.
 
 Verify Demo works offline, JSON parses, and invalid flags or failed requests return nonzero exit codes.
+
+Verified with 15 workspace tests and a two-request local Qwen run. The CLI displays a terminal summary and emits the full JSON record when redirected or given `--json`. Progress and optional `--verbose` previews use stderr. A bounded queue isolates terminal writes from generation. Tests cover omitted warm-up text, chunk order, JSON separation and validation. A missing local tag returned nonzero with empty stdout and no new history file.
 
 ## [ ] 5. HTTP server and dashboard
 
