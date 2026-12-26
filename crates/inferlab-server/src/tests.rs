@@ -7,6 +7,7 @@ const DEMO: &str = r#"{"mode":"demo","prompt":"Synthetic","count":2,"limit":16}"
 fn setup() -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
     let app = App {
+        connection: Connection::default(),
         dir: dir.path().join("runs"),
         slot: Arc::new(Semaphore::new(1)),
     };

@@ -13,9 +13,8 @@ fn validates_before_execution() {
         ("prompt", json!("  ")),
         ("prompt", json!("a".repeat(4001))),
         ("mode", json!("unknown")),
-        ("model", json!("x/y")),
-        ("model", json!("x:cloud")),
-        ("model", json!("x:")),
+        ("model", json!(" ")),
+        ("model", json!("bad\nname")),
     ] {
         let mut c = config();
         c[key] = value;
@@ -23,15 +22,12 @@ fn validates_before_execution() {
     }
 }
 #[test]
-fn normalizes_local_tags_and_accepts_upper_bounds() {
+fn preserves_model_ids_and_accepts_upper_bounds() {
     let mut c = config();
     c["count"] = json!(50);
     c["limit"] = json!(512);
     c["prompt"] = json!("猫".repeat(4000));
-    assert_eq!(
-        from_value::<BenchmarkConfig>(c).unwrap().model(),
-        "test:latest"
-    );
+    assert_eq!(from_value::<BenchmarkConfig>(c).unwrap().model(), "test");
 }
 #[test]
 fn python_history_round_trip() {

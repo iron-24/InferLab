@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum Runtime {
     Demo,
     Ollama,
+    External,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,11 @@ impl BenchmarkConfig {
     pub fn mode(&self) -> Runtime {
         self.mode
     }
+    /// Record the model ID resolved by the selected adapter.
+    pub fn resolved(mut self, id: String) -> Self {
+        self.model = id;
+        self
+    }
     pub fn model(&self) -> &str {
         &self.model
     }
@@ -90,26 +96,14 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
         if !(1..=r.count).contains(&r.workload.concurrency) {
             return Err("concurrency must be between 1 and the request count");
         }
-        let model = match r.mode {
-            Runtime::Demo => "Simulator".to_owned(),
-            Runtime::Ollama => {
-                let (name, tag) = r.model.split_once(':').unwrap_or((&r.model, "latest"));
-                let valid = |s: &str| {
-                    s.chars()
-                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
-                };
-                if !name.starts_with(|c: char| c.is_ascii_alphanumeric())
-                    || name.chars().count() > 91
-                    || !(1..=60).contains(&tag.chars().count())
-                    || !valid(name)
-                    || !valid(tag)
-                    || r.model.to_ascii_lowercase().contains("cloud")
-                {
-                    return Err("expected a local Ollama model tag");
-                }
-                format!("{name}:{tag}")
-            }
+        let model = if r.mode == Runtime::Demo {
+            "Simulator".to_owned()
+        } else {
+            r.model
         };
+        if model.trim().is_empty() || model.chars().any(char::is_control) {
+            return Err("provide a model identifier");
+        }
         Ok(Self {
             mode: r.mode,
             workload: r.workload,

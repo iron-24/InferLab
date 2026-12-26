@@ -401,3 +401,63 @@ async fn converts_ollama_nanoseconds_and_preserves_sequential_rate() {
         inferlab_core::Summary::calculate(&run.rows).unwrap()
     );
 }
+
+#[test]
+fn tag_rules_belong_to_ollama() {
+    assert_eq!(local_tag("x").unwrap(), "x:latest");
+    for id in ["x:", "x/y", "x:cloud", "-bad", "a:b:c"] {
+        assert!(local_tag(id).is_err());
+    }
+}
+
+#[tokio::test]
+async fn discovery_lists_only_usable_local_models() {
+    let api=fake(vec![("/api/tags",r#"{"models":[{"name":"local:latest"},{"name":"remote:latest","remote_host":"server"},{"name":"local:latest"}]}"#)]).await;
+    let info = api.discover().await.unwrap();
+    assert_eq!(info.models, ["local:latest"]);
+    assert!(info.capabilities.contains(&"Streaming"));
+}
+
+#[tokio::test]
+async fn external_adapter_preserves_namespaced_ids() {
+    struct Other;
+    impl InferenceRuntime for Other {
+        type Session = ();
+        async fn discover(&self) -> Result<Discovery> {
+            Ok(Discovery {
+                engine: "Test",
+                endpoint: "offline".into(),
+                models: vec!["org/model-v1".into()],
+                capabilities: vec![],
+            })
+        }
+        async fn open(
+            &self,
+            c: &BenchmarkConfig,
+            _: Option<&mut dyn FnMut(PullProgress)>,
+        ) -> Result<Session<()>> {
+            assert_eq!(c.model(), self.discover().await?.models[0]);
+            Ok(Session {
+                model: c.model().into(),
+                digest: None,
+                state: (),
+            })
+        }
+        async fn sample(
+            &self,
+            _: &(),
+            _: &str,
+            i: Option<u32>,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<RequestSample> {
+            Ok(demo(32, i.unwrap_or_default()))
+        }
+    }
+    let c=serde_json::from_value(json!({"mode":"external","model":"org/model-v1","count":3,"limit":32,"prompt":"hi","concurrency":2})).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let run = run_adapter(&Other, c, dir.path(), |_| {}, |_| {}, None)
+        .await
+        .unwrap();
+    assert_eq!(run.rows.len(), 3);
+    assert_eq!(run.config.model(), "org/model-v1");
+}

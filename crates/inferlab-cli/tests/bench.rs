@@ -102,3 +102,24 @@ fn concurrent_demo_round_trip() {
         );
     }
 }
+
+#[test]
+fn discovery_needs_no_model_or_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let check = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_inferlab"))
+            .current_dir(dir.path())
+            .arg("check")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let result = check(&["--runtime", "demo", "--json"]);
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["models"][0],
+        "Simulator"
+    );
+    assert!(!check(&["--ollama-port", "0"]).status.success());
+    assert!(!dir.path().join("runs").exists());
+}

@@ -1,4 +1,6 @@
-//! Asynchronous local Ollama adapter.
+//! Runtime adapters and connection discovery.
+mod adapter;
+pub use adapter::*;
 use inferlab_core::{BenchmarkConfig, RequestSample, Runtime};
 use reqwest::{Client, Response, redirect::Policy};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -101,13 +103,14 @@ impl Ollama {
         if c.mode() != Runtime::Ollama {
             return Err(Error::Invalid("expected an Ollama configuration"));
         }
-        let find = |models: Vec<Model>| models.into_iter().find(|m| m.name == c.model());
+        let id = local_tag(c.model())?;
+        let find = |models: Vec<Model>| models.into_iter().find(|m| m.name == id);
         let mut model = find(self.models().await?);
         if model.is_none() && allow_pull {
             let res = self
                 .client
                 .post(format!("{}/pull", self.base))
-                .json(&json!({"model":c.model(),"stream":true}))
+                .json(&json!({"model":id,"stream":true}))
                 .send()
                 .await?;
             events(res, |p: PullProgress| {
@@ -231,38 +234,18 @@ pub async fn benchmark(
     benchmark_with_output(config, dir, progress, |_| {}).await
 }
 
-/// Forwards measured response chunks only. Keep this callback nonblocking.
 pub async fn benchmark_with_output(
     config: BenchmarkConfig,
     dir: &Path,
-    mut progress: impl FnMut(BenchmarkState),
+    progress: impl FnMut(BenchmarkState),
     visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
-    progress(BenchmarkState::Preparing);
-    match config.mode() {
-        Runtime::Demo => {
-            let limit = config.limit();
-            let single = config.workload().concurrency == 1;
-            let visible = std::cell::RefCell::new(visible);
-            execute(
-                config,
-                None,
-                dir,
-                async |_, index| {
-                    let row = demo(limit, index.unwrap_or_default());
-                    if index.is_some_and(|i| single || i == 0) {
-                        visible.borrow_mut()(&row.text);
-                    }
-                    Ok::<_, Error>(row)
-                },
-                progress,
-            )
-            .await
-        }
-        Runtime::Ollama => run_local(&Ollama::new()?, config, dir, progress, visible).await,
-    }
+    Connection::default()
+        .run(config, dir, progress, visible, None)
+        .await
 }
 
+#[cfg(test)]
 async fn run_local(
     client: &Ollama,
     config: BenchmarkConfig,
@@ -270,52 +253,7 @@ async fn run_local(
     progress: impl FnMut(BenchmarkState),
     visible: impl FnMut(&str),
 ) -> std::result::Result<BenchmarkResult, RunError> {
-    let prepared = client.prepare(&config, false, |_| {}).await?;
-    run_prepared(client, prepared, config, dir, progress, visible).await
-}
-
-/// The dashboard offers automatic downloads. The CLI stays installed-only.
-pub async fn dashboard_benchmark(
-    config: BenchmarkConfig,
-    dir: &Path,
-    mut progress: impl FnMut(BenchmarkState),
-    pull: impl FnMut(PullProgress),
-) -> std::result::Result<BenchmarkResult, RunError> {
-    if config.mode() == Runtime::Demo {
-        return benchmark(config, dir, progress).await;
-    }
-    progress(BenchmarkState::Preparing);
-    let client = Ollama::new()?;
-    let prepared = client.prepare(&config, true, pull).await?;
-    run_prepared(&client, prepared, config, dir, progress, |_| {}).await
-}
-
-async fn run_prepared(
-    client: &Ollama,
-    prepared: Prepared,
-    config: BenchmarkConfig,
-    dir: &Path,
-    progress: impl FnMut(BenchmarkState),
-    visible: impl FnMut(&str),
-) -> std::result::Result<BenchmarkResult, RunError> {
-    let single = config.workload().concurrency == 1;
-    let visible = std::cell::RefCell::new(visible);
-    execute(
-        config,
-        prepared.model().digest.clone(),
-        dir,
-        async |prompt, index| {
-            client
-                .generate(&prepared, prompt, |chunk| {
-                    if index.is_some_and(|i| single || i == 0) {
-                        visible.borrow_mut()(chunk)
-                    }
-                })
-                .await
-        },
-        progress,
-    )
-    .await
+    run_adapter(client, config, dir, progress, visible, None).await
 }
 
 fn demo(limit: u32, i: u32) -> RequestSample {

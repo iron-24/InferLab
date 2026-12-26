@@ -8,8 +8,9 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
+use inferlab_core::Runtime;
 use inferlab_core::{BenchmarkConfig, BenchmarkResult, BenchmarkState};
-use inferlab_runtimes::{Ollama, dashboard_benchmark};
+use inferlab_runtimes::{Connection, PullProgress};
 use serde_json::{Value, json};
 use std::{
     convert::Infallible,
@@ -25,16 +26,18 @@ const HTML: &str = include_str!("../../../index.html");
 
 #[derive(Clone)]
 struct App {
+    connection: Connection,
     dir: PathBuf,
     slot: Arc<Semaphore>,
 }
 
-pub async fn serve() -> io::Result<()> {
+pub async fn serve(connection: Connection) -> io::Result<()> {
     let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
     eprintln!("Open http://{ADDRESS} in your browser. Press Ctrl+C to stop.");
     axum::serve(
         listener,
         router(App {
+            connection,
             dir: "runs".into(),
             slot: Arc::new(Semaphore::new(1)),
         }),
@@ -46,6 +49,7 @@ fn router(app: App) -> Router {
     Router::new()
         .route("/", get(async || Html(HTML)))
         .route("/history", get(history))
+        .route("/connection", get(connection_info))
         .route("/models", get(models))
         .route("/run", post(run))
         .layer(DefaultBodyLimit::max(32768))
@@ -73,17 +77,15 @@ async fn local_only(req: Request, next: Next) -> Response {
     response
 }
 
-async fn models() -> Json<Value> {
-    let result = async { Ollama::new()?.models().await }.await;
-    Json(match result {
-        Ok(list) => json!(
-            list.into_iter()
-                .filter(|m| m.remote_host.is_none() && m.remote_model.is_none())
-                .map(|m| m.name)
-                .collect::<Vec<_>>()
-        ),
+async fn connection_info(State(app): State<App>) -> Json<Value> {
+    Json(match app.connection.check(Runtime::Ollama).await {
+        Ok(info) => json!(info),
         Err(e) => json!({"error":e.to_string()}),
     })
+}
+async fn models(state: State<App>) -> Json<Value> {
+    let Json(info) = connection_info(state).await;
+    Json(info.get("models").cloned().unwrap_or(info))
 }
 
 fn recent(dir: &Path) -> io::Result<Vec<BenchmarkResult>> {
@@ -149,7 +151,21 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                 let _ = tx.try_send(Ok(line(json!({"stage":s}))));
             };
             let mut last_pull = None;
-            let task = dashboard_benchmark(
+            let mut pull = |p: PullProgress| {
+                let status = match p.total {
+                    Some(t) if t > 0 => format!(
+                        "{} {}%",
+                        p.status,
+                        p.completed.unwrap_or_default().saturating_mul(100) / t
+                    ),
+                    _ => p.status,
+                };
+                if last_pull.as_ref() != Some(&status) {
+                    stage(status.clone());
+                    last_pull = Some(status);
+                }
+            };
+            let task = app.connection.run(
                 config,
                 &app.dir,
                 |state| match state {
@@ -159,20 +175,8 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                     }
                     _ => {}
                 },
-                |p| {
-                    let status = match p.total {
-                        Some(t) if t > 0 => format!(
-                            "{} {}%",
-                            p.status,
-                            p.completed.unwrap_or_default().saturating_mul(100) / t
-                        ),
-                        _ => p.status,
-                    };
-                    if last_pull.as_ref() != Some(&status) {
-                        stage(status.clone());
-                        last_pull = Some(status);
-                    }
-                },
+                |_| {},
+                Some(&mut pull),
             );
             // Closing the response stream cancels all in-flight generation.
             let result = tokio::select! {biased; _=tx.closed()=>return, result=task=>result};

@@ -11,12 +11,22 @@ use std::{
 #[derive(Parser)]
 #[command(name = "inferlab", version, about = "Benchmark local inference")]
 struct Cli {
+    /// Local Ollama port. Also works with a local tunnel.
+    #[arg(long,global=true,default_value_t=11434,value_parser=clap::value_parser!(u16).range(1..))]
+    ollama_port: u16,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check connectivity and list models and supported features without generating.
+    Check {
+        #[arg(long, value_enum, default_value = "ollama")]
+        runtime: Backend,
+        #[arg(long)]
+        json: bool,
+    },
     /// Benchmark a local model with bounded concurrency.
     Bench(Bench),
     /// Serve the local dashboard at http://127.0.0.1:8765.
@@ -67,9 +77,12 @@ struct Bench {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let result = match Cli::parse().command {
-        Command::Bench(args) => run(args).await,
-        Command::Serve => inferlab_server::serve().await.map_err(Into::into),
+    let cli = Cli::parse();
+    let connection = inferlab_runtimes::Connection::local(cli.ollama_port).expect("validated port");
+    let result = match cli.command {
+        Command::Check { runtime, json } => check(connection, runtime, json).await,
+        Command::Bench(args) => run(args, connection).await,
+        Command::Serve => inferlab_server::serve(connection).await.map_err(Into::into),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -132,7 +145,41 @@ fn display(rx: mpsc::Receiver<DisplayEvent>) {
     }
 }
 
-async fn run(args: Bench) -> Result<(), RunError> {
+async fn check(
+    connection: inferlab_runtimes::Connection,
+    backend: Backend,
+    json: bool,
+) -> Result<(), RunError> {
+    let info = connection
+        .check(match backend {
+            Backend::Ollama => Runtime::Ollama,
+            Backend::Demo => Runtime::Demo,
+        })
+        .await?;
+    if json {
+        println!("{}", serde_json::to_string(&info)?);
+        return Ok(());
+    }
+    println!(
+        "{} ready · {}\n{}",
+        info.engine,
+        info.endpoint,
+        info.capabilities.join(" · ")
+    );
+    if info.models.is_empty() {
+        println!(
+            "No local models. Install one with ollama pull qwen2.5:0.5b or try inferlab bench --runtime demo"
+        );
+    } else {
+        println!("Available models");
+        for model in info.models {
+            println!("  {model}");
+        }
+    }
+    Ok(())
+}
+
+async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(), RunError> {
     let config = RunRequest {
         workload: inferlab_core::Workload {
             concurrency: args.concurrency,
@@ -156,7 +203,7 @@ async fn run(args: Bench) -> Result<(), RunError> {
     }
     let writer = thread::spawn(move || display(rx));
     let result = {
-        let task = inferlab_runtimes::benchmark_with_output(
+        let task = connection.run(
             config,
             Path::new("runs"),
             |state| {
@@ -173,6 +220,7 @@ async fn run(args: Bench) -> Result<(), RunError> {
                     skipped = true;
                 }
             },
+            None,
         );
         tokio::select! {
             biased;

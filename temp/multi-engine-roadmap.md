@@ -4,7 +4,7 @@ Ease of use comes first. Aim for a first successful benchmark within two minutes
 
 Update the relevant milestone after each verified change. Mark a phase complete only when its acceptance check passes. The earlier [Rust migration](../docs/rust-migration.md) covers phases 1–8.
 
-Phase 9 and its dashboard layout fix have been implemented and verified locally. The published implementation currently covers phases 1–8. Phase 10 is the next implementation milestone.
+Phases 1–9 are complete. Phase 10 is the next implementation milestone.
 
 ## [x] 9. Runtime abstraction and connections
 

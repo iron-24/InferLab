@@ -1,7 +1,16 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>InferLab • Local benchmarks</title>
 <style>
-*{box-sizing:border-box}body{margin:auto;padding:0 5% 48px;max-width:1340px;background:#f5f6f9;color:#18243a;font:14px system-ui}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:76px;border-bottom:1px solid #dae0ea}strong{font-size:21px;letter-spacing:-1px}b{font-weight:600}small,p,label{font-size:13px;color:#59667a;line-height:1.55}h1{font-size:32px;letter-spacing:-1.4px;margin:32px 0 6px}p{margin:4px 0 24px}main{display:grid;grid-template-columns:330px 1fr;gap:20px}section,form{border:1px solid #dde2eb;border-radius:16px;background:white;padding:24px;min-width:0}h2{font-size:17px;letter-spacing:-.4px;margin:0}label{display:block;margin:15px 0 5px;font-weight:550}input,select,textarea,button{font:inherit;color:inherit;padding:11px 12px;border:1px solid #ccd4e2;border-radius:8px;background:white;width:100%;outline-color:#564cdb}textarea{resize:vertical;line-height:1.5}button{cursor:pointer;width:auto;font-weight:600}button:hover{background:#eeedff}button:disabled{opacity:.6;cursor:wait}#run{background:#5146dc;color:white;border:none;width:100%;margin:18px 0 8px;padding:14px}#run:hover{background:#4135bc}.tag{font:12px monospace;background:#efedff;color:#5245c9;padding:6px 10px;border-radius:7px}#status{overflow-wrap:anywhere}.empty{display:grid;text-align:center;place-content:center;height:90%;min-height:320px;background:radial-gradient(#eaeaf7 1px,transparent 1px) center/14px 14px;margin-top:15px}.empty b{font-size:18px;margin:18px auto 6px}.empty svg{margin:auto}.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0;gap:8px}.metrics div{background:#f5f6fa;padding:15px;border-radius:10px}.metrics strong{display:block;font-size:24px;margin:7px 0}.bars{height:148px;display:flex;gap:5px;align-items:end;border-bottom:1px solid #d4dae8;background:repeating-linear-gradient(0deg,transparent 0 36px,#edf0f6 36px 37px);margin:10px 0}.bar{flex:1;max-width:80px;background:#c8c5ff;display:flex;align-items:end;border-radius:4px 4px 0 0}.bar i{background:#534add;width:100%}#history{margin-top:20px;overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin-top:16px;text-align:left}td,th{padding:12px 10px;border-top:1px solid #edf0f5;font-size:13px}th{color:#59667a;font-weight:500}td button{padding:5px 12px}summary{cursor:pointer;margin-top:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto}fieldset{padding:0;margin:0;border:none;min-width:0}#hint{display:block;margin-top:7px;font-size:12px}#progress{width:100%;accent-color:#5146dc}#name{overflow-wrap:anywhere}a{color:#5146dc}
-@media(max-width:850px){main{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.empty{min-height:210px}section,form{padding:18px}h1{font-size:27px}}
+[hidden]{display:none!important}
+
+*{box-sizing:border-box}body{margin:auto;padding:0 5% 48px;max-width:1340px;background:#f5f6f9;color:#18243a;font:14px system-ui}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header{height:76px;border-bottom:1px solid #dae0ea}strong{font-size:21px;letter-spacing:-1px}b{font-weight:600}small,p,label{font-size:13px;color:#59667a;line-height:1.55}h1{font-size:32px;letter-spacing:-1.4px;margin:32px 0 6px}p{margin:4px 0 24px}main{display:grid;grid-template-columns:330px minmax(0,1fr);align-items:start;gap:20px}section,form{border:1px solid #dde2eb;border-radius:16px;background:white;padding:24px;min-width:0}h2{font-size:17px;letter-spacing:-.4px;margin:0}label{display:block;margin:15px 0 5px;font-weight:550}input,select,textarea,button{font:inherit;color:inherit;padding:11px 12px;border:1px solid #ccd4e2;border-radius:8px;background:white;width:100%;outline-color:#564cdb}textarea{resize:vertical;line-height:1.5}button{cursor:pointer;width:auto;font-weight:600}button:hover{background:#eeedff}button:disabled{opacity:.6;cursor:wait}#run{background:#5146dc;color:white;border:none;width:100%;margin:18px 0 8px;padding:14px}#run:hover{background:#4135bc}.tag{font:12px monospace;background:#efedff;color:#5245c9;padding:6px 10px;border-radius:7px}#status{overflow-wrap:anywhere}.empty{display:grid;text-align:center;place-content:center;min-height:320px;flex:1;overflow-wrap:anywhere;background:radial-gradient(#eaeaf7 1px,transparent 1px) center/14px 14px;margin-top:15px}.empty b{font-size:18px;margin:18px auto 6px}.empty svg{margin:auto}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));margin:20px 0;gap:8px}.metrics div{overflow-wrap:anywhere;min-width:0;background:#f5f6fa;padding:15px;border-radius:10px}.metrics strong{display:block;font-size:24px;margin:7px 0}.bars{height:148px;display:flex;gap:min(5px,1%);align-items:end;border-bottom:1px solid #d4dae8;background:repeating-linear-gradient(0deg,transparent 0 36px,#edf0f6 36px 37px);margin:10px 0}.bar{flex:1;max-width:80px;background:#c8c5ff;display:flex;align-items:end;border-radius:4px 4px 0 0}.bar i{background:#534add;width:100%}#history{margin-top:20px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin-top:16px;text-align:left}td,th{padding:12px 10px;border-top:1px solid #edf0f5;font-size:13px}th{color:#59667a;font-weight:500}td button{padding:5px 12px}summary{cursor:pointer;margin-top:18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto}fieldset{padding:0;margin:0;border:none;min-width:0}#hint{display:block;margin-top:7px;font-size:12px}#progress{width:100%;accent-color:#5146dc}#name{overflow-wrap:anywhere}a{color:#5146dc}
+main section{display:flex;flex-direction:column;min-height:420px}
+#result,details,.line>div,input,select{min-width:0}
+#fields>.line>div{flex:1}
+#fields>.line>div:has(#cold){flex:1.65}
+#connection{overflow-wrap:anywhere}
+#result>.line{flex-wrap:wrap}
+@media(max-width:420px){body{padding-inline:12px}#fields>.line:has(#cold){display:block}.metrics div{padding:12px}}
+@media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}main section{min-height:0}.empty{min-height:210px}section,form{padding:18px}h1{font-size:27px}}
 </style>
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
 <h1>Inference benchmark</h1><p>Measure how fast a local model responds to a repeatable workload.</p>
@@ -9,8 +18,12 @@
 <form id="form"><fieldset id="fields">
 <h2>Configuration</h2>
 <label for="mode">Runtime</label><select id="mode"><option value="ollama">Ollama · Local</option><option value="demo">Demo · Simulated data</option></select>
-<div id="modelBox"><label for="model">Model tag</label><input id="model" list="installed" value="qwen2.5:0.5b" required><datalist id="installed"></datalist>
-<small id="hint">Missing models download on run. <a href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama ↗</a></small></div>
+<div id="modelBox">
+<div class="line"><label for="picker">Model</label><button type="button" id="refresh" style="padding:4px 10px;margin-top:10px">Refresh</button></div>
+<select id="picker" aria-label="Installed models"><option value="">Enter a model tag…</option></select>
+<input id="model" aria-label="Model tag" placeholder="e.g. qwen2.5:0.5b" required>
+<small id="hint" role="status">Checking local models…</small>
+<details><summary>Connection details</summary><small id="connection"></small></details></div>
 <label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required>Explain how a GPU speeds up matrix multiplication in three sentences.</textarea>
 <div class="line"><div><label for="count">Requests</label><input type="number" id="count" min="1" max="50" value="5" required></div><div><label for="limit">Max tokens</label><input type="number" id="limit" min="8" max="512" value="64" required></div></div>
 <div class="line"><div><label for="concurrency">Concurrency</label><input id="concurrency" type="number" required min="1" max="50" value="1"></div><div><label for="cold">Start</label><select id="cold"><option value="warm">Warm · 1 greeting</option><option value="cold">Cold · no warm-up</option></select></div></div>
@@ -24,18 +37,47 @@
 <details><summary>Prompt and first response</summary><pre id="sample"></pre></details>
 <details><summary>Request details</summary><div style="overflow:auto"><table id="details"></table></div></details></div></section>
 </main>
-<section id="history"><div class="line"><h2>Run history</h2><span class="tag">LOCAL</span></div><small id="note">Completed benchmarks appear here.</small><table id="runs"></table></section>
+<section id="history"><div class="line"><h2>Run history</h2><span class="tag">LOCAL</span></div><small id="note">Completed benchmarks appear here.</small><div class="table-wrap"><table id="runs"></table></div></section>
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n.toFixed(1);
 let current, controller;
 $('cancel').onclick=()=>controller?.abort();
 const workload=c=>(c.concurrency||1)+'× · '+(c.cold?'Cold':'Warm')+' · '+(c.unique_prompts?'Unique':'Repeated');
 const optional=n=>n==null?'—':fmt(n);
-$('mode').onchange=()=>{$('modelBox').hidden=$('model').disabled=$('mode').value==='demo'};
+let models=[];
+function syncModel(){
+ const demo=$('mode').value==='demo';
+ $('modelBox').hidden=$('model').disabled=demo;
+ $('picker').value=models.includes($('model').value)?$('model').value:'';
+ $('model').hidden=!!$('picker').value;
+}
+$('mode').onchange=syncModel;
+$('picker').onchange=()=>{
+ $('model').value=$('picker').value;
+ syncModel();
+ if(!$('model').hidden)$('model').focus();
+};
+$('refresh').onclick=detect;
 async function detect(){
- const models=await (await fetch('/models')).json();
- $('status').textContent=models.error?'Ollama offline · Demo available':'● Ollama connected';
- if(!models.error) $('installed').replaceChildren(...models.map(m=>new Option(m,m)));
+ $('refresh').disabled=true;
+ try{
+  const info=await (await fetch('/connection')).json();
+  if(info.error)throw Error(info.error);
+  models=info.models;
+  $('status').textContent=info.engine+' connected · '+models.length+' local models';
+  $('connection').textContent=info.endpoint+' · '+info.capabilities.join(' · ');
+  $('hint').textContent=models.length?'Choose an installed model or enter a new tag.':'No local models. Enter a tag to download one or select Demo.';
+  if(!$('model').value&&models.length)$('model').value=models.includes('qwen2.5:0.5b')?'qwen2.5:0.5b':models[0];
+ }catch(error){
+  models=[];
+  $('status').textContent='Ollama offline · Demo available';
+  $('hint').textContent='Start Ollama and click Refresh, or switch to Demo above.';
+  $('connection').textContent=error.message;
+ }finally{
+  $('picker').replaceChildren(...models.map(m=>new Option(m,m)),new Option('Enter a model tag…',''));
+  syncModel();
+  $('refresh').disabled=false;
+ }
 }
 function row(table,values,heading=false){
  const tr=table.insertRow();
@@ -83,6 +125,8 @@ async function historyList(){
 }
 $('form').onsubmit=async e=>{
  e.preventDefault();
+ const tag=$('model').value.trim();
+ if($('mode').value==='ollama'&&!models.includes(tag)&&!models.includes(tag+':latest')&&!confirm('If missing, download '+tag+' through Ollama before running?'))return;
  controller=new AbortController();$('cancel').hidden=false;
  const config={concurrency:+$('concurrency').value,cold:$('cold').value==='cold',unique_prompts:$('unique').value==='unique',mode:$('mode').value,model:$('model').value.trim(),prompt:$('prompt').value,count:+$('count').value,limit:+$('limit').value};
  $('fields').disabled=$('result').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;

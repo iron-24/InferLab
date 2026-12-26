@@ -13,6 +13,22 @@ cd InferLab
 
 For real inference, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
+## Check your connection
+
+With InferLab installed, run `inferlab check`. It lists usable local models and the features supported by the adapter. It does not generate text, load weights or download models. An empty list means the server answered but no supported local model was found. To test without Ollama, use `inferlab check --runtime demo`.
+
+From a source checkout, use `cargo run --locked -p inferlab-cli -- check`. For scripts, use `inferlab check --json`. Failed checks exit nonzero and report the problem on stderr.
+
+By default InferLab connects to native Ollama at 127.0.0.1:11434. If yours listens on a different local port, pass the same port to each command. These examples use port 11500.
+
+```sh
+inferlab check --ollama-port 11500
+inferlab bench --ollama-port 11500 --model qwen2.5:0.5b
+inferlab serve --ollama-port 11500
+```
+
+This changes the Ollama connection only. The dashboard still opens at port 8765. The adapter reports supported features; individual models may omit timing fields.
+
 ## Run the CLI
 
 Install [stable Rust and Cargo](https://rustup.rs/). From the repository root, build the CLI and try a simulated run. Demo needs no Ollama installation and produces synthetic measurements.
@@ -106,7 +122,7 @@ cargo run --locked -p inferlab-cli -- serve
 
 Leave the terminal open and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). Use this exact address because the server checks the host and browser origin. The server listens only on this computer. No Python or separate frontend process is required.
 
-1. Choose **Ollama · Local** and enter a model tag, or choose **Demo** for simulated results. The dashboard downloads missing models automatically.
+1. Choose **Ollama · Local** and select an installed model from the dropdown. Open **Connection details** to inspect the endpoint and capabilities. If Ollama was offline, start it and click **Refresh**. To try a new model, select **Enter a model tag…** and confirm the download when prompted. Choose **Demo** for simulated results.
 2. Set the prompt, requests, token cap and **Concurrency**. Choose **Warm** or **Cold** under **Start** and repeated or numbered inputs under **Prompt strategy**. Click **Run benchmark** and keep the tab open.
 3. Inspect the latency bars and request details. To compare models, repeat the same settings with a different tag. Click **Open** in history to restore a run or **JSON** to export it.
 4. Press Ctrl+C in the terminal to stop the server.
