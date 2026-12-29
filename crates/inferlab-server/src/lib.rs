@@ -3,7 +3,7 @@ use axum::{
     Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Request, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -48,6 +48,15 @@ pub async fn serve(connection: Connection) -> io::Result<()> {
 fn router(app: App) -> Router {
     Router::new()
         .route("/", get(async || Html(HTML)))
+        .route(
+            "/experiments.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../experiments.js"),
+                )
+            }),
+        )
         .route("/history", get(history))
         .route("/connection", get(connection_info))
         .route("/models", get(models))
@@ -77,19 +86,38 @@ async fn local_only(req: Request, next: Next) -> Response {
     response
 }
 
-async fn connection_info(State(app): State<App>) -> Json<Value> {
-    let mode = app.connection.mode();
-    Json(match app.connection.check(mode).await {
-        Ok(info) => {
+// A browser-selected target always gets a fresh unauthenticated client.
+// Credentials supplied at launch are scoped to the original CLI connection.
+fn target(app: &App, headers: &HeaderMap) -> Result<Connection, String> {
+    let Some(header) = headers.get("x-inferlab-url") else {
+        return Ok(app.connection.clone());
+    };
+    let url = header.to_str().map_err(|_| "Invalid API base URL")?;
+    Connection::compatible(url, None, 180, true).map_err(|e| e.to_string())
+}
+
+async fn connection_info(State(app): State<App>, headers: HeaderMap) -> Json<Value> {
+    let connection = match target(&app, &headers) {
+        Ok(c) => c,
+        Err(error) => return Json(json!({"error":error,"mode":"external"})),
+    };
+    let mode = connection.mode();
+    let result =
+        tokio::time::timeout(std::time::Duration::from_secs(6), connection.check(mode)).await;
+    Json(match result {
+        Ok(Ok(info)) => {
             let mut value = json!(info);
             value["mode"] = json!(mode);
             value
         }
-        Err(e) => json!({"error":e.to_string(),"mode":mode}),
+        Ok(Err(e)) => json!({"error":e.to_string(),"mode":mode}),
+        Err(_) => {
+            json!({"error":"Connection timed out. Check the server and refresh.","mode":mode})
+        }
     })
 }
-async fn models(state: State<App>) -> Json<Value> {
-    let Json(info) = connection_info(state).await;
+async fn models(state: State<App>, headers: HeaderMap) -> Json<Value> {
+    let Json(info) = connection_info(state, headers).await;
     Json(info.get("models").cloned().unwrap_or(info))
 }
 
@@ -139,7 +167,12 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let allow_pull = !headers.contains_key("x-inferlab-comparison");
     let mime = [(header::CONTENT_TYPE, "application/x-ndjson; charset=utf-8")];
+    let connection = match target(&app, &headers) {
+        Ok(c) => c,
+        Err(error) => return (mime, line(json!({"error":error}))).into_response(),
+    };
     let config = match serde_json::from_slice::<BenchmarkConfig>(&body) {
         Ok(c) => c,
         Err(e) => return (mime, line(json!({"error":e.to_string()}))).into_response(),
@@ -170,7 +203,7 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                     last_pull = Some(status);
                 }
             };
-            let task = app.connection.run(
+            let task = connection.run(
                 config,
                 &app.dir,
                 |state| match state {
@@ -181,7 +214,7 @@ async fn run(State(app): State<App>, headers: axum::http::HeaderMap, body: Bytes
                     _ => {}
                 },
                 |_| {},
-                Some(&mut pull),
+                if allow_pull { Some(&mut pull) } else { None },
             );
             // Closing the response stream cancels all in-flight generation.
             let result = tokio::select! {biased; _=tx.closed()=>return, result=task=>result};

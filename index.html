@@ -11,19 +11,79 @@ main section{display:flex;flex-direction:column;min-height:420px}
 #result>.line{flex-wrap:wrap}
 @media(max-width:420px){body{padding-inline:12px}#fields>.line:has(#cold){display:block}.metrics div{padding:12px}}
 @media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}main section{min-height:0}.empty{min-height:210px}section,form{padding:18px}h1{font-size:27px}}
+dialog{width:min(420px,94vw);padding:24px;border:1px solid #dae0ea;border-radius:16px;color:inherit}
+dialog::backdrop{background:#101c3859}
+#destination{display:block;overflow-wrap:anywhere;margin-top:6px}
+#connectError{display:block;min-height:30px;color:#a63131;margin-top:10px}
+#remember{width:auto}
+#quick{width:100%;padding:12px;background:#5146dc;color:white;border:none;margin-top:16px}
+#run{background:#fff;color:#4539b7;border:1px solid #bcb7f9}
+#run:hover{background:#f2f1ff}
+#add,#forget{padding:5px 9px;color:#4539b7;font-size:13px}
+#workspace{margin-bottom:20px}
+#workspace .line,.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#workspace select{width:auto;max-width:100%}
+#workspace input[type=radio]{width:auto;accent-color:#5146dc}
+#workspace td small{display:block}
+#workspace p{margin:10px 0}
+#workspace button,#addTarget{padding:8px 12px;font-size:13px}
+#compare,#addTarget{background:#5146dc;color:white}
+#compare:disabled{cursor:default}
+#addTarget{margin-top:12px;width:100%}
+#feedback,#comparisonNote{display:block;margin-top:10px;overflow-wrap:anywhere}
+#comparisonNote{background:#f5f6fa;border-radius:8px;padding:12px}
+#experimentName{max-width:240px}
+#targetInfo input{margin-top:4px}
+#workspace td{font-variant-numeric:tabular-nums}
+#workspace td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:140px}
+#workspace h2{margin:4px 0}
 </style>
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
-<h1>Inference benchmark</h1><p>Measure how fast a model responds to a repeatable workload.</p>
+<h1>Inference benchmark</h1><p>Choose a model and run a quick benchmark, or try Demo with simulated results.</p>
+<dialog id="connect" aria-labelledby="connectTitle"><form id="connectForm" style="padding:0;border:none">
+<h2 id="connectTitle">Connect an API server</h2>
+<label for="apiUrl">OpenAI-compatible base URL</label>
+<input id="apiUrl" type="url" required placeholder="http://localhost:8000/v1" autocomplete="off">
+<small>Use a trusted server. For protected endpoints, launch with --url and --api-key-env.</small>
+<label for="alias">Connection name (optional)</label><input id="alias" maxlength="50" placeholder="GPU workstation">
+<label><input type="checkbox" id="remember" checked> Remember this address in this browser</label>
+<small role="status" id="connectError"></small>
+<div class="line"><button id="close" type="button">Cancel</button><button id="connectButton">Connect</button></div>
+</form></dialog>
+<section id="workspace">
+<fieldset id="experimentFields">
+<div class="line"><div class="actions">
+<select aria-label="Saved workloads" id="presets"><option value="">Saved workloads…</option></select>
+<button id="savePreset">Save workload</button><button id="deletePreset" hidden>Delete</button>
+</div><button id="toggleCompare" aria-expanded="false" aria-controls="comparison">Compare engines</button></div>
+<div id="comparison" hidden>
+<p>Choose a connection and model below, then add each target. All targets use the current prompt and settings, one at a time. The first target is the default baseline.</p>
+<div class="line"><input id="experimentName" aria-label="Experiment name" placeholder="Experiment name" maxlength="80">
+<div class="actions"><button id="clearTargets">Clear targets</button><button id="compare" disabled>Run comparison</button></div></div>
+<div class="table-wrap"><table id="targets"></table></div>
+<div id="report" hidden>
+<div class="line"><h2 id="reportTitle">Comparison</h2><div class="actions"><button id="exportCsv">↓ CSV</button><button id="exportJson">↓ JSON</button></div></div>
+<small id="comparisonNote"></small><div class="table-wrap"><table id="comparisonRows"></table></div>
+</div></div>
+</fieldset>
+<small id="feedback" role="status"></small><button id="stopComparison" hidden>Cancel comparison</button>
+</section>
 <main>
 <form id="form"><fieldset id="fields">
 <h2>Configuration</h2>
-<label for="mode">Runtime</label><select id="mode"><option value="ollama">Ollama · Local</option><option value="demo">Demo · Simulated data</option></select>
-<div id="modelBox">
+<div class="line"><label for="mode">Connection</label><button type="button" id="add">+ Add server</button></div><select id="mode"><option value="ollama">Ollama · Local</option><option value="demo">Demo · Simulated data</option></select>
+<div id="modelBox"><small id="destination"></small><button type="button" hidden id="forget">Forget connection</button>
 <div class="line"><label for="picker">Model</label><button type="button" id="refresh" style="padding:4px 10px;margin-top:10px">Refresh</button></div>
 <select id="picker" aria-label="Installed models"><option value="">Enter a model tag…</option></select>
 <input id="model" aria-label="Model tag" placeholder="e.g. qwen2.5:0.5b" required>
 <small id="hint" role="status">Checking local models…</small>
 <details><summary>Connection details</summary><small id="connection"></small></details></div>
+<div id="targetControls" hidden>
+<details id="targetInfo"><summary>Target details (optional)</summary>
+<small>Enter known settings only. Leave unknowns blank. Keep secrets out of these fields.</small></details>
+<button type="button" id="addTarget">+ Add target</button></div>
+<button type="button" id="quick">Quick benchmark · 3 requests</button>
+<small>Uses the sample prompt and a 64-token cap.</small>
 <label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required>Explain how a GPU speeds up matrix multiplication in three sentences.</textarea>
 <div class="line"><div><label for="count">Requests</label><input type="number" id="count" min="1" max="50" value="5" required></div><div><label for="limit">Max tokens</label><input type="number" id="limit" min="8" max="512" value="64" required></div></div>
 <div class="line"><div><label for="concurrency">Concurrency</label><input id="concurrency" type="number" required min="1" max="50" value="1"></div><div><label for="cold">Start</label><select id="cold"><option value="warm">Warm · 1 greeting</option><option value="cold">Cold · no warm-up</option></select></div></div>
@@ -44,46 +104,168 @@ let current, controller;
 $('cancel').onclick=()=>controller?.abort();
 const workload=c=>(c.concurrency||1)+'× · '+(c.cold?'Cold':'Warm')+' · '+(c.unique_prompts?'Unique':'Repeated');
 const optional=n=>n==null?'—':fmt(n);
-let models=[];
+const localApi='http://127.0.0.1:8000/v1';
+const storageKey='inferlab.connections.v1';
+let models=[], revision=0, saved=[];
+try {
+ const data=JSON.parse(localStorage.getItem(storageKey)||'[]');
+ if(Array.isArray(data)) saved=data.filter(item=>item&&typeof item.name==='string'&&typeof item.url==='string');
+} catch { /* Browser storage may be disabled. */ }
+
+function targetHeaders(endpoint){
+ return endpoint?{'X-InferLab-URL':endpoint}:{};
+}
+async function inspect(endpoint){
+ const response=await fetch('/connection',{headers:targetHeaders(endpoint)});
+ if(!response.ok)throw Error('Unable to check this server. Refresh and try again.');
+ return response.json();
+}
 function syncModel(){
  const demo=$('mode').value==='demo';
  $('modelBox').hidden=$('model').disabled=demo;
  $('picker').value=models.includes($('model').value)?$('model').value:'';
  $('model').hidden=!!$('picker').value;
 }
-$('mode').onchange=syncModel;
+function saveList(){
+ try{localStorage.setItem(storageKey,JSON.stringify(saved));}
+ catch{$('status').textContent='Browser storage unavailable. Connection valid for this tab.';}
+}
+function addOption(name,url){
+ const option=new Option(name,url);
+ $('mode').add(option,$('mode').lastElementChild);
+}
+for(const item of saved)addOption(item.name,item.url);
+function endpoint(){
+ const value=$('mode').value;
+ return value.startsWith('http')?value:'';
+}
+function selectedMode(){
+ return endpoint()?'external':$('mode').value;
+}
+function showInfo(info){
+ const external=info.mode==='external';
+ models=info.models||[];
+ $('status').textContent=info.error?'Connection unavailable':info.engine+' connected · '+models.length+' models';
+ $('connection').textContent=info.error||[info.endpoint,...info.capabilities].join(' · ');
+ $('destination').textContent=endpoint()||info.endpoint||'';
+ $('hint').textContent=info.error?(external?info.error:'Start Ollama and refresh, or select Demo.') :
+  external?'Choose a served model or enter its exact ID.':
+  models.length?'Choose a model or enter a new tag.':'Enter a tag to download a model or select Demo.';
+ $('model').placeholder=external?'Exact model ID':'e.g. qwen2.5:0.5b';
+ $('picker').replaceChildren(...models.map(m=>new Option(m,m)),new Option('Enter a model ID…',''));
+ if(!$('model').value&&models.length)$('model').value=models.includes('qwen2.5:0.5b')?'qwen2.5:0.5b':models[0];
+ syncModel();
+}
+async function detect(){
+ const ticket=++revision;
+ syncModel();
+ $('forget').hidden=!saved.some(item=>item.url===endpoint());
+ if(selectedMode()==='demo'){
+  $('status').textContent='Demo · Simulated measurements';
+  $('refresh').disabled=false;
+  return;
+ }
+ $('refresh').disabled=true;
+ $('status').textContent='Checking connection…';
+ try{
+  const info=await inspect(endpoint());
+  if(ticket===revision)showInfo(info);
+ }catch(error){
+  if(ticket===revision)showInfo({mode:selectedMode(),error:error.message});
+ }finally{if(ticket===revision)$('refresh').disabled=false;}
+}
+$('mode').onchange=()=>{
+ $('model').value='';
+ models=[];
+ $('picker').replaceChildren();
+ $('destination').textContent=endpoint();
+ $('hint').textContent='Checking connection…';
+ $('connection').textContent='';
+ detect();
+};
 $('picker').onchange=()=>{
  $('model').value=$('picker').value;
  syncModel();
  if(!$('model').hidden)$('model').focus();
 };
-$('refresh').onclick=detect;
-async function detect(){
- $('refresh').disabled=true;
+$('refresh').onclick=()=>detect();
+$('forget').onclick=()=>{
+ const url=endpoint();
+ saved=saved.filter(item=>item.url!==url);
+ saveList();
+ $('mode').selectedOptions[0].remove();
+ $('mode').value='demo';
+ $('mode').onchange();
+};
+$('add').onclick=()=>{
+ $('connectError').textContent='';
+ $('connect').showModal();
+};
+$('close').onclick=()=>$('connect').close();
+$('connectForm').onsubmit=async e=>{
+ e.preventDefault();
+ $('connectError').textContent='Checking the server…';
+ $('connectButton').disabled=true;
  try{
-  const info=await (await fetch('/connection')).json();
-  const external=info.mode==='external';
-  const primary=$('mode').options[0];
-  primary.value=external?'external':'ollama';
-  primary.textContent=external?'OpenAI-compatible · vLLM':'Ollama · Local';
-  $('model').placeholder=external?'Exact model ID':'e.g. qwen2.5:0.5b';
+  const url=new URL($('apiUrl').value.trim());
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)
+   throw Error('Enter an HTTP or HTTPS base URL without credentials, query or fragment.');
+  if(url.pathname==='/')url.pathname='/v1';
+  const address=url.href.replace(/\/+$/,'');
+  const info=await inspect(address);
+  if(!$('connect').open)return;
   if(info.error)throw Error(info.error);
-  models=info.models;
-  $('status').textContent=info.engine+' connected · '+models.length+' models';
-  $('connection').textContent=info.endpoint+' · '+info.capabilities.join(' · ');
-  $('hint').textContent=external?'Choose a served model or enter its exact ID.':models.length?'Choose an installed model or enter a new tag.':'No local models. Enter a tag to download one or select Demo.';
-  if(!$('model').value&&models.length)$('model').value=models.includes('qwen2.5:0.5b')?'qwen2.5:0.5b':models[0];
- }catch(error){
-  models=[];
-  const remote=$('mode').options[0].value==='external';
-  $('status').textContent=remote?'Server unavailable · Demo available':'Ollama offline · Demo available';
-  $('hint').textContent=remote?error.message:'Start Ollama and click Refresh, or switch to Demo above.';
-  $('connection').textContent=error.message;
- }finally{
-  $('picker').replaceChildren(...models.map(m=>new Option(m,m)),new Option('Enter a model ID…',''));
-  syncModel();
+  const name=$('alias').value.trim()||url.host;
+  const existing=Array.from($('mode').options).find(option=>option.value===address);
+  if(existing)existing.textContent=name;
+  else addOption(name,address);
+  if($('remember').checked){
+   saved=saved.filter(item=>item.url!==address);
+   saved.push({name,url:address});
+   saveList();
+  }
+  $('mode').value=address;
+  $('model').value='';
+  revision++;
   $('refresh').disabled=false;
+  $('forget').hidden=!saved.some(item=>item.url===address);
+  showInfo(info);
+  $('connect').close();
+  $('connectForm').reset();
+ }catch(error){$('connectError').textContent=error.message;}
+ finally{$('connectButton').disabled=false;}
+};
+$('quick').onclick=()=>{
+ $('count').value=3;
+ $('limit').value=64;
+ $('concurrency').value=1;
+ $('cold').value='warm';
+ $('unique').value='repeat';
+ $('prompt').value=$('prompt').defaultValue;
+ $('form').requestSubmit();
+};
+async function discover(){
+ const ticket=revision;
+ const [primary,local]=await Promise.all([
+  inspect('').catch(()=>({error:'Start the server and refresh.',mode:'ollama'})),
+  inspect(localApi).catch(()=>null)
+ ]);
+ const first=$('mode').options[0];
+ if(primary.mode==='external'){
+  first.value='external';
+  first.textContent='Configured API';
  }
+ if(local?.models?.length&&primary.endpoint!==localApi&&!saved.some(item=>item.url===localApi))
+  addOption('Local API · 8000',localApi);
+ if(ticket!==revision)return;
+ if(!primary.models?.length&&primary.mode==='ollama'){
+  $('mode').value=local?.models?.length?localApi:'demo';
+ }
+ $('forget').hidden=!saved.some(item=>item.url===endpoint());
+ if(selectedMode()==='demo'){
+  $('status').textContent='Demo ready · Add a server or start Ollama';
+  syncModel();
+ }else showInfo(endpoint()?local:primary);
 }
 function row(table,values,heading=false){
  const tr=table.insertRow();
@@ -119,13 +301,39 @@ $('export').onclick=()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(current,null,2)],{type:'application/json'}));a.download=current.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 async function historyList(){
- const list=await (await fetch('/history')).json(), t=$('runs');t.replaceChildren();
+ let list;
+ try{
+  const response=await fetch('/history');
+  if(!response.ok)throw Error();
+  list=await response.json();
+ }catch{
+  $('note').textContent='Cannot read history. Check your history folder permissions or launch inferlab serve in a writable folder.';
+  return;
+ }
+ const t=$('runs');t.replaceChildren();
  if(!list.length)return;
  $('note').textContent='Open a run to restore its configuration. Times are medians.';
  row(t,['Model','Workload','Saved','Requests','Token cap','First text','Total','Output tok/s',''],true);
  for(const r of list){
  let btn=document.createElement('button');btn.textContent='Open';
- btn.onclick=()=>{if($('fields').disabled)return;if(r.config.mode!=='demo'&&r.config.mode!==$('mode').options[0].value){view(r);return;}$('concurrency').value=r.config.concurrency||1;$('cold').value=r.config.cold?'cold':'warm';$('unique').value=r.config.unique_prompts?'unique':'repeat';for(const key of ['mode','prompt','count','limit','model'])if(r.config[key]!=='Simulator')$(key).value=r.config[key];$('mode').onchange();view(r);window.scrollTo(0,0)};
+ btn.onclick=()=>{
+  if($('fields').disabled)return;
+  const config=r.config;
+  view(r);
+  window.scrollTo(0,0);
+  if(config.mode==='demo'||(config.mode==='ollama'&&$('mode').options[0].value==='ollama')){
+   $('mode').value=config.mode;
+  }else if(config.mode!==selectedMode()){
+   $('name').append(' · Select the matching connection and reopen to restore settings.');
+   return;
+  }
+  if(config.mode==='external')$('name').append(' · Check the selected server before rerunning.');
+  $('concurrency').value=config.concurrency||1;
+  $('cold').value=config.cold?'cold':'warm';
+  $('unique').value=config.unique_prompts?'unique':'repeat';
+  for(const key of ['prompt','count','limit','model'])$(key).value=config[key];
+  detect();
+ };
  row(t,[r.config.mode==='demo'?'Demo (simulated)':(r.config.mode==='external'?'API · ':'')+r.config.model,workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',optional(r.throughput),btn]);
  }
 }
@@ -134,23 +342,27 @@ $('form').onsubmit=async e=>{
  const tag=$('model').value.trim();
  if($('mode').value==='ollama'&&!models.includes(tag)&&!models.includes(tag+':latest')&&!confirm('If missing, download '+tag+' through Ollama before running?'))return;
  controller=new AbortController();$('cancel').hidden=false;
- const config={concurrency:+$('concurrency').value,cold:$('cold').value==='cold',unique_prompts:$('unique').value==='unique',mode:$('mode').value,model:$('model').value.trim(),prompt:$('prompt').value,count:+$('count').value,limit:+$('limit').value};
+ const config={...readWorkload(),mode:selectedMode(),model:tag};
  $('fields').disabled=$('result').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;
  $('message').textContent='Preparing benchmark…';$('sub').textContent=config.mode==='demo'?'Simulated data only':config.model;
  try{
- const res=await fetch('/run',{signal:controller.signal,method:'POST',body:JSON.stringify(config),headers:{'Content-Type':'application/json'}});
- if(!res.ok)throw Error('Request failed');
- const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
- let buffer='',finished=false;
- while(true){
- const {value,done}=await reader.read();if(done)break;
- const lines=(buffer+value).split('\n');buffer=lines.pop();
- for(const l of lines){const msg=JSON.parse(l);if(msg.error)throw Error(msg.error);if(msg.stage)$('message').textContent=msg.stage;if(msg.result){view(msg.result);finished=true}}
- }
- if(!finished)throw Error('Run interrupted');
+ view(await runBenchmark(config,endpoint(),stage=>$('message').textContent=stage));
  await historyList();
  }catch(err){const cancelled=err.name==='AbortError';$('message').textContent=cancelled?'Benchmark cancelled':'Run failed';$('sub').textContent=cancelled?'Ready for another run.':err.message}
  finally{$('cancel').hidden=true;controller=null;$('fields').disabled=false;$('progress').hidden=true;detect()}
 };
-detect();historyList();
-</script></html>
+async function runBenchmark(config,address,progress,comparison=false){
+ const res=await fetch('/run',{signal:controller.signal,method:'POST',body:JSON.stringify(config),headers:{...targetHeaders(address),...(comparison?{"X-InferLab-Comparison":"1"}:{}),'Content-Type':'application/json'}});
+ if(!res.ok)throw Error('Request failed');
+ const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+ let buffer='',result;
+ while(true){
+ const {value,done}=await reader.read();if(done)break;
+ const lines=(buffer+value).split('\n');buffer=lines.pop();
+ for(const l of lines){const msg=JSON.parse(l);if(msg.error)throw Error(msg.error);if(msg.stage)progress(msg.stage);if(msg.result)result=msg.result}
+ }
+ if(!result)throw Error('Run interrupted');
+ return result;
+}
+discover();historyList();
+</script><script src="/experiments.js"></script></html>

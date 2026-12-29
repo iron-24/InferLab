@@ -13,6 +13,22 @@ cd InferLab
 
 For an existing server, skip to [Connect to vLLM](#connect-to-vllm). For native Ollama, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
+## Compare engines with a saved workload
+
+Start Ollama with an installed model and [start vLLM](#connect-to-vllm). From the checkout, run `cargo run --locked -p inferlab-cli -- serve` and open [the dashboard](http://127.0.0.1:8765).
+
+1. Set a prompt, request count, token cap, concurrency, warm-up and prompt strategy. Click **Save workload** and give it a name. The **Saved workloads** menu restores these settings independently of your model selection.
+2. Click **Compare engines**. Choose **Ollama · Local** and an installed model, then **+ Add target**. Select **Local API · 8000** or use **+ Add server** for a different compatible endpoint. Choose its model and add the second target. Demo is excluded from comparisons.
+3. For each target, fill in **Target details** before adding it if you know the revision, precision, tokenizer, template, hardware or runtime settings. Leave unknowns blank. Check both destinations before sending your prompt.
+4. Pick a baseline and click **Run comparison**. Each target runs separately with the same current settings. Select a different baseline after completion to recalculate the percentages immediately.
+5. Export **CSV** or **JSON** before changing the target list, starting another comparison or reloading. The report includes the prompt, destinations, settings, target details and run IDs. Keep it private. Individual runs remain in **Run history**. Cancelling stops the active run and skips remaining targets.
+
+First text and response times are medians. P95 describes request latency and wall time covers the measured batch. Each change is `100 × (target − baseline) / baseline`. A negative latency change means less waiting. A positive output rate change means higher throughput. A dash indicates missing data or a zero denominator. JSON uses a zero-based baseline index.
+
+**Deployment comparison** flags differences or missing information. Two Qwen builds with different quantization can give different results even on the same machine. To isolate engine effects, match the model artifacts, hardware, tokenizer, template and settings, and repeat in reversed order. **Matched settings** relies on your entries. InferLab includes a model digest when available.
+
+Saved workloads include plaintext prompts in browser storage for the current dashboard address. Use **Delete** to remove a selected workload. Keep secrets out of prompts and target details.
+
 ## Connect to vLLM
 
 Install [stable Rust](https://rustup.rs/) and run `cargo install --locked --path crates/inferlab-cli` from this checkout. If your server is already running, substitute its API base URL below. InferLab adds `/v1` for a bare host and preserves custom path prefixes.

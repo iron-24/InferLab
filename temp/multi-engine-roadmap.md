@@ -4,7 +4,7 @@ Ease of use comes first. Aim for a first successful benchmark within two minutes
 
 Update the relevant milestone after each verified change. Mark a phase complete only when its acceptance check passes. The earlier [Rust migration](../docs/rust-migration.md) covers phases 1–8.
 
-Phases 1–10 are complete. Phase 11 covers distribution and onboarding, followed by GPU worker connections and lifecycle management.
+Phases 1–10 are complete. Phase 12 is complete. Next is Phase 13, workload generation. GPU worker support moved from 11A and 11B to 15A and 15B, after reporting and automation. Distribution and onboarding moved from Phase 11 to Phase 16, after all development through Phase 15.
 
 ## [x] 9. Runtime abstraction and connections
 
@@ -22,33 +22,13 @@ Accept a base URL and optional credential reference. Support HTTPS, authenticati
 
 **Verified** — Native Ollama’s compatible endpoint served local Qwen through the CLI and dashboard, including concurrent requests, cancellation, history and export. A loopback vLLM-style fixture covered a namespaced ID, rejected and corrected credentials, fragmented SSE, trailing usage, missing counts and interrupted generation. Live Apple M4 verification used vLLM 0.36.0 and vLLM Metal 0.36.0.post1 with mlx-community/Qwen2.5-0.5B-Instruct-4bit. Discovery, sequential and concurrent requests, token accounting, streaming cancellation and recovery from invalid credentials passed. See the [Apple Silicon walkthrough](../README.md#start-vllm-locally-on-apple-silicon).
 
-## [ ] 11. Distribution and onboarding
-
-Publish verified release binaries and checksums for macOS Apple Silicon, Linux x86-64 and Windows. Launch the dashboard, offer local detection, saved connections, troubleshooting and a quick preset. Keep manual configuration optional.
-
-**Check** — Time a first run on a clean machine with a running engine. Reach results without Git, Cargo or a configuration file.
-
-## [ ] 11A. Attach an existing GPU worker
-
-Let each experiment target a named inference worker independently. In **Add connection**, offer Local, Docker, Modal and custom endpoints. Ask for the API base URL and optional credential reference. Detect models, check streaming and show which machine will receive the prompt before starting. Reuse Phase 10 for compatible endpoints.
-
-- **Docker** — Connect to the host port published by an inference container. Provide a loopback example for a local GPU host and an SSH tunnel example for another person's authorized machine. Keep the Docker control socket private.
-- **Modal** — Attach an existing deployed inference endpoint. Support Modal proxy authentication separately from model server keys. Record a worker ID only when the deployment provides one. Label load-balanced endpoints explicitly.
-- Save connection names and secret references locally. Capture engine, model revision, GPU type, quantization and worker identity when available. Label unknown metadata and distinguish server telemetry from client latency.
-
-**Check** — Select one Docker-hosted worker and one Modal endpoint, benchmark the same workload, reconnect after a restart and export both results without credentials. Show a recovery action for unreachable endpoints, expired access and missing models.
-
-## [ ] 11B. Launch an individual Modal GPU worker
-
-Let the user choose a model, GPU type, region where supported, concurrency and idle timeout. Show a cost estimate, a spending limit and a confirmation before any billable launch. Track startup, readiness, warm-up and measured time separately. Associate the deployment with the experiment, support cancellation and clean up resources InferLab created. Keep externally managed endpoints under their owner's control.
-
-**Check** — Launch one worker, wait for readiness, run a benchmark and verify shutdown. Test failure, cancellation and retry without duplicate workers or continued billing. Show the user any cleanup still required.
-
-## [ ] 12. Experiments and comparisons
+## [x] 12. Experiments and comparisons
 
 Name and save workloads, choose multiple targets and compare against a baseline. Record model revision, precision, tokenizer, template, hardware and runtime settings when known. Flag differences and unknowns. Distinguish controlled engine tests from deployment comparisons.
 
 **Check** — Run the same workload on Ollama and vLLM, inspect relative differences and export CSV and JSON with reproducible settings.
+
+**Verified** — The [dashboard comparison](../README.md#compare-engines-with-a-saved-workload) restored a named workload after reload and ran the same two-request prompt on Ollama `qwen2.5:0.5b` and vLLM `mlx-community/Qwen2.5-0.5B-Instruct-4bit`. Switching baselines recalculated percentages without rerunning. CSV and JSON matched the run IDs and measurements. Model differences and unknown settings triggered the deployment comparison label. Chrome also verified cancellation, Demo history restoration and narrow layouts. All 30 Rust tests in the Phase 12 snapshot and three JavaScript tests passed, along with formatting and Clippy. Run the comparison unit tests with `node --test tests/experiments.test.cjs`.
 
 ## [ ] 13. Workload generation
 
@@ -67,3 +47,35 @@ Offer optional Apple Silicon, NVIDIA and vLLM telemetry. Align resource, cache a
 Add portable HTML reports, experiment import and export, regression thresholds and CI exit codes. Preview sensitive content before sharing and offer redaction.
 
 **Check** — Reopen an exported experiment, reproduce its workload and demonstrate both passing and failing regression checks in CI.
+
+## [ ] 15A. Attach an existing GPU worker
+
+Let each experiment target a named inference worker independently. In **Add connection**, offer Local, Docker, Modal and custom endpoints. Ask for the API base URL and optional credential reference. Detect models, check streaming and show which machine will receive the prompt before starting. Reuse Phase 10 for compatible endpoints.
+
+- **Docker** — Connect to the host port published by an inference container. Provide a loopback example for a local GPU host and an SSH tunnel example for another person's authorized machine. Keep the Docker control socket private.
+- **Modal** — Attach an existing deployed inference endpoint. Support Modal proxy authentication separately from model server keys. Record a worker ID only when the deployment provides one. Label load-balanced endpoints explicitly.
+- Save connection names and secret references locally. Capture engine, model revision, GPU type, quantization and worker identity when available. Label unknown metadata and distinguish server telemetry from client latency.
+
+**Check** — Select one Docker-hosted worker and one Modal endpoint, benchmark the same workload, reconnect after a restart and export both results without credentials. Show a recovery action for unreachable endpoints, expired access and missing models.
+
+## [ ] 15B. Launch an individual Modal GPU worker
+
+Let the user choose a model, GPU type, region where supported, concurrency and idle timeout. Show a cost estimate, a spending limit and a confirmation before any billable launch. Track startup, readiness, warm-up and measured time separately. Associate the deployment with the experiment, support cancellation and clean up resources InferLab created. Keep externally managed endpoints under their owner's control.
+
+**Check** — Launch one worker, wait for readiness, run a benchmark and verify shutdown. Test failure, cancellation and retry without duplicate workers or continued billing. Show the user any cleanup still required.
+
+## [ ] 16. Distribution and onboarding (after Phase 15B)
+
+Resume packaging, download testing and publication only after Phase 15B. The existing Mac build is an early prototype.
+
+Publish verified release binaries and checksums for macOS Apple Silicon, Linux x86-64 and Windows. Launch the dashboard, offer local detection, saved connections, troubleshooting and a quick preset. Keep manual configuration optional.
+
+**Check** — Time a first run on a clean machine with a running engine. Reach results without Git, Cargo or a configuration file.
+
+- [x] Launch the browser automatically and switch to a free loopback port if needed. Support headless startup with `serve --no-open`.
+- [x] Discover local engines, offer offline Demo, remember compatible addresses in the browser and run a three-request preset.
+- [x] Package the Apple Silicon ZIP and SHA-256 file. Add a native build and smoke-test workflow for all three targets.
+- [ ] Restore download instructions in the README and test the final build on a separate machine. Record elapsed time from launch to real results, aiming for under two minutes.
+- [ ] Review and reactivate the disabled release workflow. Rebuild and verify all three platforms and checksums against the final code before publishing.
+
+**Local verification** — 31 Rust tests, formatting and Clippy passed. The extracted Mac archive ran with an isolated home, fresh Chrome profile and no Git or Cargo on PATH. With Ollama already serving Qwen 0.5B, automated launch through three results took 2.46 seconds, excluding download and extraction. The test intercepted the browser launch URL and opened it in Chrome. It also verified port 8000 model detection, saved connection removal, port fallback, simulated offline startup, history restoration, chart layout and JSON export. This machine has developer tools installed. The ZIP lacks publisher signing and notarization.

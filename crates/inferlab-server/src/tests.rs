@@ -106,3 +106,23 @@ async fn busy_slot_rejects_run_then_recovers() {
     assert!(ok.contains("\"result\""));
     assert_eq!(app.slot.available_permits(), 1);
 }
+
+#[test]
+fn dashboard_targets_use_the_compatible_adapter_and_reject_inline_keys() {
+    let (_dir, app) = setup();
+    let mut headers = HeaderMap::new();
+    let key = "x-inferlab-url";
+    headers.insert(key, "http://localhost:8000".parse().unwrap());
+    assert_ne!(
+        target(&app, &headers).unwrap().mode(),
+        app.connection.mode()
+    );
+    for url in [
+        "file:///tmp",
+        "https://user:pass@example.org",
+        "https://example.org?key=test",
+    ] {
+        headers.insert(key, url.parse().unwrap());
+        assert!(target(&app, &headers).is_err());
+    }
+}
