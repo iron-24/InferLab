@@ -18,23 +18,23 @@ impl Summary {
         }
         let mut first = Vec::with_capacity(rows.len());
         let mut total = Vec::with_capacity(rows.len());
-        let mut tokens = 0.;
+        let mut tokens = Some(0.);
         for row in rows {
             if !row.latency_ms.is_finite()
                 || row.latency_ms <= 0.
                 || !(0.0..=row.latency_ms).contains(&row.first_ms)
-                || row.tokens == 0
+                || row.tokens == Some(0)
             {
                 return Err("invalid measurement");
             }
             first.push(row.first_ms);
             total.push(row.latency_ms);
-            tokens += row.tokens as f64;
+            tokens = tokens.zip(row.tokens).map(|(sum, n)| sum + n as f64);
         }
         first.sort_unstable_by(f64::total_cmp);
         total.sort_unstable_by(f64::total_cmp);
-        let throughput = tokens * 1000. / total.iter().sum::<f64>();
-        if !throughput.is_finite() || throughput <= 0. {
+        let throughput = tokens.map(|n| n * 1000. / total.iter().sum::<f64>());
+        if throughput.is_some_and(|v| !v.is_finite() || v <= 0.) {
             return Err("invalid throughput");
         }
         Ok(Self {
@@ -131,16 +131,24 @@ pub async fn execute<E: Into<RunError>>(
         elapsed
     };
     if workload.concurrency > 1 {
-        summary.throughput = rows.iter().map(|r| r.tokens as f64).sum::<f64>() * 1000. / wall_ms;
+        summary.throughput = rows
+            .iter()
+            .map(|r| r.tokens.map(|n| n as f64))
+            .sum::<Option<f64>>()
+            .map(|n| n * 1000. / wall_ms);
     }
     let run = BenchmarkResult {
-        schema_version: Some(2),
+        schema_version: Some(if config.mode() == crate::Runtime::External {
+            3
+        } else {
+            2
+        }),
         wall_ms: Some(wall_ms),
         median_load_ms: optional_median(rows.iter().map(|r| r.load_ms)),
         median_prefill_ms: optional_median(rows.iter().map(|r| r.prefill_ms)),
         median_decode_ms: optional_median(rows.iter().map(|r| r.decode_ms)),
         prefill_tps: rate(rows.iter().map(|r| (r.input_tokens, r.prefill_ms))),
-        decode_tps: rate(rows.iter().map(|r| (Some(r.tokens), r.decode_ms))),
+        decode_tps: rate(rows.iter().map(|r| (r.tokens, r.decode_ms))),
         id: uuid::Uuid::new_v4().simple().to_string(),
         date: chrono::Utc::now().to_rfc3339(),
         config,
@@ -164,7 +172,7 @@ mod tests {
             decode_ms: None,
             first_ms,
             latency_ms,
-            tokens,
+            tokens: Some(tokens),
             text: "test".into(),
             input_tokens: None,
             reason: None,
@@ -181,7 +189,7 @@ mod tests {
                 even.p95_latency,
                 even.throughput
             ),
-            (15., 200., 300., 20.)
+            (15., 200., 300., Some(20.))
         );
         let odd = Summary::calculate(&rows).unwrap();
         assert_eq!(
@@ -191,7 +199,7 @@ mod tests {
                 odd.p95_latency,
                 odd.throughput
             ),
-            (10., 200., 300., 20.)
+            (10., 200., 300., Some(20.))
         );
     }
     #[test]

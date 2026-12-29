@@ -108,7 +108,7 @@ async fn pulls_then_streams() {
         .unwrap();
     assert_eq!(pieces, ["猫", "!"]);
     assert_eq!(sample.text, "猫!");
-    assert_eq!(sample.tokens, 2);
+    assert_eq!(sample.tokens, Some(2));
     assert_eq!(sample.input_tokens, Some(1));
     assert_eq!(sample.reason.as_deref(), Some("stop"));
     assert!(sample.first_ms <= sample.latency_ms);
@@ -342,7 +342,10 @@ async fn bounds_overlap_orders_rows_and_uses_wall_time() {
     }
     assert_eq!(run.decode_tps, Some(160.));
     assert_eq!(run.prefill_tps, Some(500.));
-    assert_eq!(run.summary.throughput, 128000. / run.wall_ms.unwrap());
+    assert_eq!(
+        run.summary.throughput.unwrap(),
+        128000. / run.wall_ms.unwrap()
+    );
 }
 
 #[tokio::test]

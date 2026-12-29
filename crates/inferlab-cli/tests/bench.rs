@@ -90,7 +90,7 @@ fn concurrent_demo_round_trip() {
     let run: inferlab_core::BenchmarkResult = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(run.wall_ms, Some(1763.));
     assert_eq!(run.config.workload().concurrency, 2);
-    assert_eq!(run.summary.throughput, 123000. / 1763.);
+    assert_eq!(run.summary.throughput.unwrap(), 123000. / 1763.);
     for n in ["0", "6"] {
         assert!(
             !cli(&dir)

@@ -1,13 +1,17 @@
 use super::*;
 use serde::Serialize;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Connection {
     port: u16,
+    external: Option<compatible::Compatible>,
 }
 impl Default for Connection {
     fn default() -> Self {
-        Self { port: 11434 }
+        Self {
+            port: 11434,
+            external: None,
+        }
     }
 }
 
@@ -20,17 +24,40 @@ pub struct Discovery {
 }
 
 impl Connection {
+    pub fn compatible(url: &str, key: Option<String>, timeout: u64, usage: bool) -> Result<Self> {
+        Ok(Self {
+            external: Some(compatible::Compatible::new(url, key, timeout, usage)?),
+            ..Self::default()
+        })
+    }
+    pub fn mode(&self) -> Runtime {
+        if self.external.is_some() {
+            Runtime::External
+        } else {
+            Runtime::Ollama
+        }
+    }
+
     pub fn local(port: u16) -> Result<Self> {
         if port == 0 {
             return Err(Error::Invalid("port must be 1–65535"));
         }
-        Ok(Self { port })
+        Ok(Self {
+            port,
+            external: None,
+        })
     }
-    pub async fn check(self, mode: Runtime) -> Result<Discovery> {
+    pub async fn check(&self, mode: Runtime) -> Result<Discovery> {
         match mode {
             Runtime::Demo => Demo.discover().await,
             Runtime::Ollama => Ollama::local(self.port)?.discover().await,
-            Runtime::External => Err(Error::Invalid("no external adapter configured")),
+            Runtime::External => {
+                self.external
+                    .as_ref()
+                    .ok_or(Error::Invalid("Specify --url"))?
+                    .discover()
+                    .await
+            }
         }
     }
     pub async fn run(
@@ -41,12 +68,25 @@ impl Connection {
         visible: impl FnMut(&str),
         pull: Option<&mut dyn FnMut(PullProgress)>,
     ) -> std::result::Result<BenchmarkResult, RunError> {
+        if c.mode() != Runtime::Demo && c.mode() != self.mode() {
+            return Err("Select the connected runtime before running".into());
+        }
         match c.mode() {
             Runtime::Demo => run_adapter(&Demo, c, dir, progress, visible, None).await,
             Runtime::Ollama => {
                 run_adapter(&Ollama::local(self.port)?, c, dir, progress, visible, pull).await
             }
-            Runtime::External => Err("no external adapter configured".into()),
+            Runtime::External => {
+                run_adapter(
+                    self.external.as_ref().ok_or("Specify --url")?,
+                    c,
+                    dir,
+                    progress,
+                    visible,
+                    None,
+                )
+                .await
+            }
         }
     }
 }

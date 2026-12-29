@@ -1,5 +1,6 @@
 //! Runtime adapters and connection discovery.
 mod adapter;
+mod compatible;
 pub use adapter::*;
 use inferlab_core::{BenchmarkConfig, RequestSample, Runtime};
 use reqwest::{Client, Response, redirect::Policy};
@@ -9,6 +10,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Compatible server returned HTTP {0}")]
+    Compatible(u16),
     #[error("Ollama request failed (is Ollama running?): {0}")]
     Http(#[from] reqwest::Error),
     #[error("invalid Ollama stream: {0}")]
@@ -158,10 +161,11 @@ impl Ollama {
                 decode_ms: e.eval_duration.map(|n| n as f64 / 1e6),
                 first_ms: first.ok_or(Error::Invalid("no visible output"))?,
                 latency_ms: elapsed,
-                tokens: e
-                    .eval_count
-                    .filter(|n| *n > 0)
-                    .ok_or(Error::Invalid("missing output token count"))?,
+                tokens: Some(
+                    e.eval_count
+                        .filter(|n| *n > 0)
+                        .ok_or(Error::Invalid("missing output token count"))?,
+                ),
                 text: std::mem::take(&mut text),
                 reason: e.done_reason,
                 input_tokens: e.prompt_eval_count,
@@ -266,7 +270,7 @@ fn demo(limit: u32, i: u32) -> RequestSample {
         decode_ms: None,
         first_ms,
         latency_ms: first_ms + f64::from(tokens * (18 + i % 4)),
-        tokens: tokens.into(),
+        tokens: Some(tokens.into()),
         text: "Simulated output. No model was called.".into(),
         reason: None,
         input_tokens: None,

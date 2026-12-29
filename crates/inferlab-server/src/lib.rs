@@ -8,7 +8,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
-use inferlab_core::Runtime;
+
 use inferlab_core::{BenchmarkConfig, BenchmarkResult, BenchmarkState};
 use inferlab_runtimes::{Connection, PullProgress};
 use serde_json::{Value, json};
@@ -78,9 +78,14 @@ async fn local_only(req: Request, next: Next) -> Response {
 }
 
 async fn connection_info(State(app): State<App>) -> Json<Value> {
-    Json(match app.connection.check(Runtime::Ollama).await {
-        Ok(info) => json!(info),
-        Err(e) => json!({"error":e.to_string()}),
+    let mode = app.connection.mode();
+    Json(match app.connection.check(mode).await {
+        Ok(info) => {
+            let mut value = json!(info);
+            value["mode"] = json!(mode);
+            value
+        }
+        Err(e) => json!({"error":e.to_string(),"mode":mode}),
     })
 }
 async fn models(state: State<App>) -> Json<Value> {

@@ -25,7 +25,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     println!(
         "\nFirst visible text {:.1} ms | Total {:.1} ms | {} output tokens",
-        sample.first_ms, sample.latency_ms, sample.tokens
+        sample.first_ms,
+        sample.latency_ms,
+        sample.tokens.unwrap()
     );
     Ok(())
 }

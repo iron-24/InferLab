@@ -34,7 +34,11 @@ async fn main() -> Result<(), RunError> {
     let s = run.summary;
     println!(
         "Median first text: {:.1} ms\nMedian latency: {:.1} ms\nP95 latency: {:.1} ms\nThroughput: {:.2} output tok/s\nSaved runs/{}.json",
-        s.median_first, s.median_latency, s.p95_latency, s.throughput, run.id
+        s.median_first,
+        s.median_latency,
+        s.p95_latency,
+        s.throughput.unwrap(),
+        run.id
     );
     Ok(())
 }

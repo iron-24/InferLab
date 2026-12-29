@@ -11,6 +11,18 @@ use std::{
 #[derive(Parser)]
 #[command(name = "inferlab", version, about = "Benchmark local inference")]
 struct Cli {
+    /// OpenAI-compatible API base URL, e.g. http://localhost:8000/v1
+    #[arg(long, global = true, conflicts_with = "ollama_port")]
+    url: Option<String>,
+    /// Environment variable containing the bearer token.
+    #[arg(long, global = true, requires = "url")]
+    api_key_env: Option<String>,
+    /// Compatible server timeout in seconds per request.
+    #[arg(long,global=true,default_value_t=180,value_parser=clap::value_parser!(u64).range(1..=86400))]
+    timeout: u64,
+    /// Omit stream_options for servers without streamed token usage.
+    #[arg(long, global = true, requires = "url")]
+    no_usage: bool,
     /// Local Ollama port. Also works with a local tunnel.
     #[arg(long,global=true,default_value_t=11434,value_parser=clap::value_parser!(u16).range(1..))]
     ollama_port: u16,
@@ -27,7 +39,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Benchmark a local model with bounded concurrency.
+    /// Benchmark a model with bounded concurrency.
     Bench(Bench),
     /// Serve the local dashboard at http://127.0.0.1:8765.
     Serve,
@@ -43,9 +55,9 @@ struct Bench {
     /// Demo uses synthetic measurements without Ollama.
     #[arg(long, value_enum, default_value = "ollama")]
     runtime: Backend,
-    /// Installed local Ollama tag. No automatic downloads.
-    #[arg(long, default_value = "qwen2.5:0.5b")]
-    model: String,
+    /// Exact served model ID. Auto-selects a single compatible model.
+    #[arg(long)]
+    model: Option<String>,
     /// Workload repeated for each measured request.
     #[arg(
         long,
@@ -77,19 +89,32 @@ struct Bench {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let connection = inferlab_runtimes::Connection::local(cli.ollama_port).expect("validated port");
-    let result = match cli.command {
-        Command::Check { runtime, json } => check(connection, runtime, json).await,
-        Command::Bench(args) => run(args, connection).await,
-        Command::Serve => inferlab_server::serve(connection).await.map_err(Into::into),
-    };
-    match result {
+    match dispatch(Cli::parse()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("inferlab: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+async fn dispatch(cli: Cli) -> Result<(), RunError> {
+    let connection = if let Some(url) = cli.url {
+        let key = cli
+            .api_key_env
+            .map(|var| {
+                std::env::var(var)
+                    .map_err(|_| "Set the environment variable named by --api-key-env")
+            })
+            .transpose()?;
+        inferlab_runtimes::Connection::compatible(&url, key, cli.timeout, !cli.no_usage)?
+    } else {
+        inferlab_runtimes::Connection::local(cli.ollama_port)?
+    };
+    match cli.command {
+        Command::Check { runtime, json } => check(connection, runtime, json).await,
+        Command::Bench(args) => run(args, connection).await,
+        Command::Serve => inferlab_server::serve(connection).await.map_err(Into::into),
     }
 }
 
@@ -152,7 +177,7 @@ async fn check(
 ) -> Result<(), RunError> {
     let info = connection
         .check(match backend {
-            Backend::Ollama => Runtime::Ollama,
+            Backend::Ollama => connection.mode(),
             Backend::Demo => Runtime::Demo,
         })
         .await?;
@@ -168,7 +193,7 @@ async fn check(
     );
     if info.models.is_empty() {
         println!(
-            "No local models. Install one with ollama pull qwen2.5:0.5b or try inferlab bench --runtime demo"
+            "No models available. Load a model on the server or try inferlab bench --runtime demo"
         );
     } else {
         println!("Available models");
@@ -180,6 +205,19 @@ async fn check(
 }
 
 async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(), RunError> {
+    let model = match args.model {
+        Some(id) => id,
+        None if matches!(args.runtime, Backend::Demo) => String::new(),
+        None if connection.mode() == Runtime::External => {
+            let models = connection.check(Runtime::External).await?.models;
+            match models.as_slice() {
+                [id] => id.clone(),
+                [] => return Err("No models found. Load a model or specify --model.".into()),
+                _ => return Err(format!("Choose --model from {}", models.join(", ")).into()),
+            }
+        }
+        None => "qwen2.5:0.5b".into(),
+    };
     let config = RunRequest {
         workload: inferlab_core::Workload {
             concurrency: args.concurrency,
@@ -188,9 +226,9 @@ async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(
         },
         mode: match args.runtime {
             Backend::Demo => Runtime::Demo,
-            Backend::Ollama => Runtime::Ollama,
+            Backend::Ollama => connection.mode(),
         },
-        model: args.model,
+        model,
         prompt: args.prompt,
         count: args.requests,
         limit: args.max_tokens,
@@ -281,11 +319,10 @@ async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(
         writeln!(out, "Median first text   {:>9.1} ms", s.median_first)?;
         writeln!(out, "Median latency      {:>9.1} ms", s.median_latency)?;
         writeln!(out, "P95 latency         {:>9.1} ms", s.p95_latency)?;
-        writeln!(
-            out,
-            "Throughput          {:>9.2} output tok/s",
-            s.throughput
-        )?;
+        match s.throughput {
+            Some(rate) => writeln!(out, "Throughput          {rate:>9.2} output tok/s")?,
+            None => writeln!(out, "Throughput          unavailable (missing usage)")?,
+        }
         writeln!(out, "Saved runs/{}.json", run.id)?;
     }
     out.flush()?;

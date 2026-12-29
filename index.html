@@ -13,7 +13,7 @@ main section{display:flex;flex-direction:column;min-height:420px}
 @media(max-width:850px){main{grid-template-columns:minmax(0,1fr)}main section{min-height:0}.empty{min-height:210px}section,form{padding:18px}h1{font-size:27px}}
 </style>
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
-<h1>Inference benchmark</h1><p>Measure how fast a local model responds to a repeatable workload.</p>
+<h1>Inference benchmark</h1><p>Measure how fast a model responds to a repeatable workload.</p>
 <main>
 <form id="form"><fieldset id="fields">
 <h2>Configuration</h2>
@@ -62,19 +62,25 @@ async function detect(){
  $('refresh').disabled=true;
  try{
   const info=await (await fetch('/connection')).json();
+  const external=info.mode==='external';
+  const primary=$('mode').options[0];
+  primary.value=external?'external':'ollama';
+  primary.textContent=external?'OpenAI-compatible · vLLM':'Ollama · Local';
+  $('model').placeholder=external?'Exact model ID':'e.g. qwen2.5:0.5b';
   if(info.error)throw Error(info.error);
   models=info.models;
-  $('status').textContent=info.engine+' connected · '+models.length+' local models';
+  $('status').textContent=info.engine+' connected · '+models.length+' models';
   $('connection').textContent=info.endpoint+' · '+info.capabilities.join(' · ');
-  $('hint').textContent=models.length?'Choose an installed model or enter a new tag.':'No local models. Enter a tag to download one or select Demo.';
+  $('hint').textContent=external?'Choose a served model or enter its exact ID.':models.length?'Choose an installed model or enter a new tag.':'No local models. Enter a tag to download one or select Demo.';
   if(!$('model').value&&models.length)$('model').value=models.includes('qwen2.5:0.5b')?'qwen2.5:0.5b':models[0];
  }catch(error){
   models=[];
-  $('status').textContent='Ollama offline · Demo available';
-  $('hint').textContent='Start Ollama and click Refresh, or switch to Demo above.';
+  const remote=$('mode').options[0].value==='external';
+  $('status').textContent=remote?'Server unavailable · Demo available':'Ollama offline · Demo available';
+  $('hint').textContent=remote?error.message:'Start Ollama and click Refresh, or switch to Demo above.';
   $('connection').textContent=error.message;
  }finally{
-  $('picker').replaceChildren(...models.map(m=>new Option(m,m)),new Option('Enter a model tag…',''));
+  $('picker').replaceChildren(...models.map(m=>new Option(m,m)),new Option('Enter a model ID…',''));
   syncModel();
   $('refresh').disabled=false;
  }
@@ -93,9 +99,9 @@ function view(r){
  ['P95 latency',r.p95_latency,'ms'],['Measured window',r.wall_ms,'ms'],['Load',r.median_load_ms,'ms · median'],
  ['Prefill',r.median_prefill_ms,'ms · median'],['Decode',r.median_decode_ms,'ms · median'],
  ['Prefill speed',r.prefill_tps,'input tok/s'],['Decode speed',r.decode_tps,'output tok/s']]){
- if(value==null)continue;
+ if(value==null&&title!=='Throughput')continue;
  const d=document.createElement('div'),v=document.createElement('strong'),s=document.createElement('small');
- v.textContent=fmt(value);s.textContent=unit;d.append(title,v,s);$('metrics').append(d);
+ v.textContent=optional(value);s.textContent=unit;d.append(title,v,s);$('metrics').append(d);
  }
  const peak=Math.max(...r.rows.map(x=>x.latency_ms));
  $('peak').textContent='Max '+fmt(peak)+' ms';
@@ -105,7 +111,7 @@ function view(r){
  const b=document.createElement('div'),first=document.createElement('i');
  b.className='bar';b.style.height=x.latency_ms/peak*100+'%';first.style.height=x.first_ms/x.latency_ms*100+'%';
  b.title='#'+(i+1)+' • '+fmt(x.latency_ms)+' ms';b.append(first);$('bars').append(b);
- row($('details'),[i+1,fmt(x.first_ms),fmt(x.latency_ms),x.tokens,optional(x.load_ms),optional(x.prefill_ms),optional(x.decode_ms)]);
+ row($('details'),[i+1,fmt(x.first_ms),fmt(x.latency_ms),x.tokens??"—",optional(x.load_ms),optional(x.prefill_ms),optional(x.decode_ms)]);
  });
  $('sample').textContent=(r.rows[0].request_prompt||c.prompt)+'\n\n'+r.rows[0].text;
 }
@@ -119,8 +125,8 @@ async function historyList(){
  row(t,['Model','Workload','Saved','Requests','Token cap','First text','Total','Output tok/s',''],true);
  for(const r of list){
  let btn=document.createElement('button');btn.textContent='Open';
- btn.onclick=()=>{if($('fields').disabled)return;$('concurrency').value=r.config.concurrency||1;$('cold').value=r.config.cold?'cold':'warm';$('unique').value=r.config.unique_prompts?'unique':'repeat';for(const key of ['mode','prompt','count','limit','model'])if(r.config[key]!=='Simulator')$(key).value=r.config[key];$('mode').onchange();view(r);window.scrollTo(0,0)};
- row(t,[r.config.mode==='demo'?'Demo (simulated)':r.config.model,workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',fmt(r.throughput),btn]);
+ btn.onclick=()=>{if($('fields').disabled)return;if(r.config.mode!=='demo'&&r.config.mode!==$('mode').options[0].value){view(r);return;}$('concurrency').value=r.config.concurrency||1;$('cold').value=r.config.cold?'cold':'warm';$('unique').value=r.config.unique_prompts?'unique':'repeat';for(const key of ['mode','prompt','count','limit','model'])if(r.config[key]!=='Simulator')$(key).value=r.config[key];$('mode').onchange();view(r);window.scrollTo(0,0)};
+ row(t,[r.config.mode==='demo'?'Demo (simulated)':(r.config.mode==='external'?'API · ':'')+r.config.model,workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',optional(r.throughput),btn]);
  }
 }
 $('form').onsubmit=async e=>{

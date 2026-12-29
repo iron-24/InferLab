@@ -1,6 +1,6 @@
 # InferLab
 
-Measure how quickly a local Ollama model responds. Customize a benchmark in the terminal or use the browser dashboard to explore saved results.
+Benchmark Ollama, vLLM and other OpenAI-compatible chat servers. Customize a benchmark in the terminal or use the browser dashboard to explore saved results.
 
 ## Get started
 
@@ -11,7 +11,88 @@ git clone https://github.com/iron-24/InferLab.git
 cd InferLab
 ```
 
-For real inference, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
+For an existing server, skip to [Connect to vLLM](#connect-to-vllm). For native Ollama, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
+
+## Connect to vLLM
+
+Install [stable Rust](https://rustup.rs/) and run `cargo install --locked --path crates/inferlab-cli` from this checkout. If your server is already running, substitute its API base URL below. InferLab adds `/v1` for a bare host and preserves custom path prefixes.
+
+```sh
+API=http://127.0.0.1:8000/v1
+inferlab check --url "$API"
+inferlab bench --url "$API" --requests 3 --verbose
+inferlab serve --url "$API"
+```
+
+Open [the dashboard](http://127.0.0.1:8765), select a served model and click **Run benchmark**. Stop any previous dashboard with Ctrl+C before starting a new one. The URL belongs to this server process. Keep the terminal open while using it.
+
+**Model selection.** The CLI selects the only model returned by `GET /models`. For multiple models or servers without discovery, pass the exact ID with `--model`. Chat requests use `POST /chat/completions` with streaming enabled. Your prompt goes to the configured server. Choose a trusted endpoint and use synthetic prompts for testing.
+
+### Start vLLM locally on Apple Silicon
+
+On an Apple Silicon Mac running macOS 15 or newer, install [vLLM Metal](https://github.com/vllm-project/vllm-metal/blob/main/docs/installation.md) once. The following uses the stable installer with an isolated environment. If you already installed it, skip to activation.
+
+```sh
+installer=$(mktemp)
+curl -fsSL https://raw.githubusercontent.com/vllm-project/vllm-metal/main/install.sh -o "$installer"
+VLLM_METAL_VENV="${VLLM_METAL_VENV:-$HOME/.venv-vllm-metal}" bash "$installer" --stable
+```
+
+In one terminal, activate the environment and start a small model. The first launch fetches the model weights. Leave this terminal open while benchmarking and press Ctrl+C there to stop vLLM.
+
+```sh
+source "${VLLM_METAL_VENV:-$HOME/.venv-vllm-metal}/bin/activate"
+vllm serve mlx-community/Qwen2.5-0.5B-Instruct-4bit --host 127.0.0.1 --port 8000 --max-model-len 2048 --max-num-seqs 2
+```
+
+Once startup completes, use another terminal. InferLab selects the single model served on port 8000.
+
+```sh
+inferlab check --url http://127.0.0.1:8000/v1
+inferlab bench --url http://127.0.0.1:8000/v1 --requests 4 --concurrency 2 --max-tokens 48 --verbose
+```
+
+### Start vLLM on a Linux GPU server
+
+On a compatible GPU host with [vLLM installed](https://docs.vllm.ai/en/stable/getting_started/installation/), launch an instruction model with a chat template. The first launch may download weights. See [vLLM online serving](https://docs.vllm.ai/en/stable/serving/online_serving/).
+
+```sh
+vllm serve Qwen/Qwen2.5-0.5B-Instruct --host 127.0.0.1 --port 8000
+```
+
+If the GPU host is remote, open a second terminal on your Mac and keep this tunnel running. Replace `user@gpu-host` with your SSH destination.
+
+```sh
+ssh -N -L 8000:127.0.0.1:8000 user@gpu-host
+```
+
+In another terminal on the Mac, run the following once vLLM reports it is ready.
+
+```sh
+API=http://127.0.0.1:8000/v1
+inferlab check --url "$API"
+inferlab bench --url "$API" --model Qwen/Qwen2.5-0.5B-Instruct \
+  --requests 8 --concurrency 2 --max-tokens 64 --verbose
+```
+
+Check that discovery shows the model, text streams during the first measured request and the saved JSON has eight rows. Network time is included. To check cancellation, interrupt a longer run with Ctrl+C.
+
+### Authentication and compatibility
+
+For a protected server, set a local environment variable using your shell or secret manager. Pass its **name** with each command. Use HTTPS for remote credentials or a localhost tunnel. On macOS with zsh:
+
+```sh
+read -rs 'VLLM_KEY?API key: '
+export VLLM_KEY
+inferlab check --url "$API" --api-key-env VLLM_KEY
+inferlab bench --url "$API" --api-key-env VLLM_KEY --requests 3
+inferlab serve --url "$API" --api-key-env VLLM_KEY
+```
+
+- A 401 or 403 means the server rejected access. Update the variable and rerun the command. The browser uses the local Rust server for authentication.
+- Set `--timeout 300` to allow five minutes per compatible request. The default is 180 seconds.
+- If the server rejects `stream_options`, add `--no-usage`. When any response lacks output counts, throughput is unavailable and JSON records it as null. Latency remains available. Native Ollama stage timings are unavailable through this interface.
+- To test the same client locally with Ollama, run `inferlab bench --url http://127.0.0.1:11434/v1 --model qwen2.5:0.5b --requests 3` with that model installed.
 
 ## Check your connection
 
@@ -122,7 +203,7 @@ cargo run --locked -p inferlab-cli -- serve
 
 Leave the terminal open and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). Use this exact address because the server checks the host and browser origin. The server listens only on this computer. No Python or separate frontend process is required.
 
-1. Choose **Ollama · Local** and select an installed model from the dropdown. Open **Connection details** to inspect the endpoint and capabilities. If Ollama was offline, start it and click **Refresh**. To try a new model, select **Enter a model tag…** and confirm the download when prompted. Choose **Demo** for simulated results.
+1. Choose **Ollama · Local** and select an installed model from the dropdown. Open **Connection details** to inspect the endpoint and capabilities. If Ollama was offline, start it and click **Refresh**. To try a new model, select **Enter a model ID…** and confirm the download when prompted. Choose **Demo** for simulated results.
 2. Set the prompt, requests, token cap and **Concurrency**. Choose **Warm** or **Cold** under **Start** and repeated or numbered inputs under **Prompt strategy**. Click **Run benchmark** and keep the tab open.
 3. Inspect the latency bars and request details. To compare models, repeat the same settings with a different tag. Click **Open** in history to restore a run or **JSON** to export it.
 4. Press Ctrl+C in the terminal to stop the server.
@@ -152,7 +233,7 @@ The CLI summary and dashboard show these metrics when Ollama reports the require
 | Prefill speed | Total processed input tokens divided by summed prefill seconds. |
 | Decode speed | Total generated tokens divided by summed decode seconds. This measures generation speed per active request, while throughput measures the whole workload. |
 
-JSON records use `schema_version: 2`. Look for `wall_ms`, `median_load_ms`, `median_prefill_ms`, `median_decode_ms`, `prefill_tps` and `decode_tps`. Rows follow submission order and include `request_prompt` for numbered inputs. Missing provider timings or undefined rates are omitted. Older records open with warm, repeated, single-worker defaults.
+Native Ollama and Demo use schema 2. Compatible API runs use schema 3 for nullable token counts and throughput. Look for `wall_ms`, `median_load_ms`, `median_prefill_ms`, `median_decode_ms`, `prefill_tps` and `decode_tps`. Rows follow submission order and include `request_prompt` for numbered inputs. Missing provider timings or undefined rates are omitted. Older records open with warm, repeated, single-worker defaults.
 
 ## Troubleshooting
 

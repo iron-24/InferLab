@@ -129,7 +129,7 @@ pub struct RequestSample {
     /// Elapsed milliseconds until the first nonempty visible chunk.
     pub first_ms: f64,
     pub latency_ms: f64,
-    pub tokens: u64,
+    pub tokens: Option<u64>,
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -144,7 +144,7 @@ pub struct Summary {
     pub median_latency: f64,
     pub p95_latency: f64,
     /// Output tokens per end-to-end request second, including prompt processing.
-    pub throughput: f64,
+    pub throughput: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
