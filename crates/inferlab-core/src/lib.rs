@@ -44,15 +44,68 @@ pub struct RunRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "RunRequest")]
+#[serde(try_from = "WireRequest")]
 pub struct BenchmarkConfig {
     #[serde(flatten, skip_serializing_if = "Workload::standard")]
     workload: Workload,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    load: Option<LoadPlan>,
     mode: Runtime,
     model: String,
     prompt: String,
     count: u32,
     limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadPlan {
+    #[serde(default)]
+    pub requests_per_second: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct WireRequest {
+    load: Option<LoadPlan>,
+    #[serde(flatten)]
+    request: RunRequest,
+}
+
+impl TryFrom<WireRequest> for BenchmarkConfig {
+    type Error = &'static str;
+    fn try_from(wire: WireRequest) -> Result<Self, Self::Error> {
+        let mut config = Self::try_from(wire.request)?;
+        if let Some(plan) = wire.load {
+            if plan
+                .requests_per_second
+                .is_some_and(|rate| !(1..=50).contains(&rate))
+            {
+                return Err("rate must be 1–50 requests per second");
+            }
+            if !plan.prompts.is_empty()
+                && (plan.prompts.len() != config.count as usize
+                    || plan
+                        .prompts
+                        .iter()
+                        .any(|p| !(1..=4000).contains(&p.trim().chars().count())))
+            {
+                return Err(
+                    "provide one nonempty dataset prompt per request, up to 4000 characters each",
+                );
+            }
+            config.load = Some(plan);
+        }
+        Ok(config)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestFailure {
+    pub request: u32,
+    pub error: String,
+    pub dropped: bool,
 }
 
 impl BenchmarkConfig {
@@ -107,6 +160,7 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
         Ok(Self {
             mode: r.mode,
             workload: r.workload,
+            load: None,
             model,
             prompt: r.prompt,
             count: r.count,
@@ -170,6 +224,8 @@ pub struct BenchmarkResult {
     pub digest: Option<String>,
     pub host: String,
     pub rows: Vec<RequestSample>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<RequestFailure>,
     #[serde(flatten)]
     pub summary: Summary,
 }

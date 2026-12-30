@@ -37,6 +37,20 @@ dialog::backdrop{background:#101c3859}
 #workspace td{font-variant-numeric:tabular-nums}
 #workspace td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:140px}
 #workspace h2{margin:4px 0}
+#sweepPanel{border-top:1px solid #edf0f5;margin-top:16px;padding-top:16px}
+#sweepPanel .controls{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));align-items:end}
+#sweepPanel select{width:100%}
+#sweepPanel label{margin:0}
+#sweepPanel label>*{margin-top:5px}
+#sweepHint,#planSummary,#sweepStatus,#sweepNote{display:block;overflow-wrap:anywhere;margin:10px 0;line-height:1.6}
+#planSummary{background:#f5f6fa;padding:10px 14px;border-radius:8px}
+#workspace #startSweep{background:#5146dc;color:white;padding:10px 16px}
+#sweepResults{margin-top:16px}
+#sweepPanel td:first-child{min-width:90px}
+#sweepPanel td:nth-child(4){background:#f7f6ff;font-weight:600}
+#sweepProgress{accent-color:#5146dc;width:100%}
+#sweepIssues{max-height:180px;overflow:auto;overflow-wrap:anywhere;color:#913516}
+#sweepPanel button:disabled{cursor:default}
 </style>
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
 <h1>Inference benchmark</h1><p>Choose a model and run a quick benchmark, or try Demo with simulated results.</p>
@@ -55,7 +69,7 @@ dialog::backdrop{background:#101c3859}
 <div class="line"><div class="actions">
 <select aria-label="Saved workloads" id="presets"><option value="">Saved workloads…</option></select>
 <button id="savePreset">Save workload</button><button id="deletePreset" hidden>Delete</button>
-</div><button id="toggleCompare" aria-expanded="false" aria-controls="comparison">Compare engines</button></div>
+</div><div class="actions"><button id="toggleSweep" aria-controls="sweepPanel" aria-expanded="false">Generate workload</button><button id="toggleCompare" aria-expanded="false" aria-controls="comparison">Compare engines</button></div></div>
 <div id="comparison" hidden>
 <p>Choose a connection and model below, then add each target. All targets use the current prompt and settings, one at a time. The first target is the default baseline.</p>
 <div class="line"><input id="experimentName" aria-label="Experiment name" placeholder="Experiment name" maxlength="80">
@@ -66,6 +80,31 @@ dialog::backdrop{background:#101c3859}
 <small id="comparisonNote"></small><div class="table-wrap"><table id="comparisonRows"></table></div>
 </div></div>
 </fieldset>
+<div id="sweepPanel" hidden>
+<fieldset id="sweepFields">
+<div class="controls">
+<label>Test type<select id="sweepKind">
+<option value="concurrency">Concurrency sweep</option><option value="context">Context length</option>
+<option value="output">Output token cap</option><option value="rate">Request rate</option>
+<option value="sustained">Sustained load</option><option value="dataset">Prompt dataset</option></select></label>
+<label id="stepsLabel"><span id="stepsTitle">Concurrent requests</span><input id="steps" value="1, 2, 4" autocomplete="off"></label>
+<label id="durationLabel" hidden>Duration (seconds)<input type="number" min="1" max="50" id="duration" value="30"></label>
+</div>
+<div id="datasetBox" hidden><label>One prompt per line<textarea rows="4" id="dataset">Name two prime numbers.
+Explain a solar eclipse in one sentence.
+What is the capital of France?</textarea></label><label>Or open a text file<input type="file" id="datasetFile" accept=".txt,text/plain"></label></div>
+<small id="sweepHint"></small>
+<div id="planSummary" role="status"></div>
+<div class="actions"><button id="startSweep">Run workload</button><small>Uses the model and settings below. Use Save workload above to repeat later.</small></div>
+</fieldset>
+<small id="sweepStatus" role="status"></small>
+<progress hidden id="sweepProgress"></progress><button hidden id="stopSweep">Cancel workload</button>
+<div id="sweepResults" hidden>
+<div class="line"><h2 id="sweepTitle"></h2><button id="sweepJson">↓ Workload JSON</button></div>
+<div class="table-wrap"><table id="sweepTable"></table></div>
+<small id="sweepNote"></small><div id="sweepIssues"></div>
+</div>
+</div>
 <small id="feedback" role="status"></small><button id="stopComparison" hidden>Cancel comparison</button>
 </section>
 <main>
@@ -125,6 +164,7 @@ function syncModel(){
  $('modelBox').hidden=$('model').disabled=demo;
  $('picker').value=models.includes($('model').value)?$('model').value:'';
  $('model').hidden=!!$('picker').value;
+ if(typeof previewSweep==='function')previewSweep();
 }
 function saveList(){
  try{localStorage.setItem(storageKey,JSON.stringify(saved));}
@@ -276,6 +316,7 @@ function view(r){
  $('empty').hidden=true;$('result').hidden=$('export').hidden=false;
  const c=r.config;
  $('name').textContent=(c.mode==='demo'?'SIMULATED · ': '')+c.model+' · '+c.count+' requests · '+c.limit+' token cap · '+workload(c);
+ if(c.load)$('name').append(' · '+r.rows.length+' successful · '+(r.failures?.length||0)+' failed or dropped');
  $('metrics').replaceChildren();
  for(const [title,value,unit] of [['First visible text',r.median_first,'ms · median'],['Full response',r.median_latency,'ms · median'],['Throughput',r.throughput,'output tok/s'],
  ['P95 latency',r.p95_latency,'ms'],['Measured window',r.wall_ms,'ms'],['Load',r.median_load_ms,'ms · median'],
@@ -289,12 +330,16 @@ function view(r){
  $('peak').textContent='Max '+fmt(peak)+' ms';
  $('bars').replaceChildren();$('details').replaceChildren();
  row($('details'),['#','First text (ms)','Total (ms)','Tokens','Load (ms)','Prefill (ms)','Decode (ms)'],true);
- r.rows.forEach((x,i)=>{
+ const failed=new Set((r.failures||[]).map(f=>f.request));
+ let number=0;
+ r.rows.forEach(x=>{
+ do{number++}while(failed.has(number));
  const b=document.createElement('div'),first=document.createElement('i');
  b.className='bar';b.style.height=x.latency_ms/peak*100+'%';first.style.height=x.first_ms/x.latency_ms*100+'%';
- b.title='#'+(i+1)+' • '+fmt(x.latency_ms)+' ms';b.append(first);$('bars').append(b);
- row($('details'),[i+1,fmt(x.first_ms),fmt(x.latency_ms),x.tokens??"—",optional(x.load_ms),optional(x.prefill_ms),optional(x.decode_ms)]);
+ b.title='#'+number+' • '+fmt(x.latency_ms)+' ms';b.append(first);$('bars').append(b);
+ row($('details'),[number,fmt(x.first_ms),fmt(x.latency_ms),x.tokens??"—",optional(x.load_ms),optional(x.prefill_ms),optional(x.decode_ms)]);
  });
+ for(const failure of r.failures||[])row($('details'),[failure.request,failure.error]);
  $('sample').textContent=(r.rows[0].request_prompt||c.prompt)+'\n\n'+r.rows[0].text;
 }
 $('export').onclick=()=>{
@@ -333,8 +378,9 @@ async function historyList(){
   $('unique').value=config.unique_prompts?'unique':'repeat';
   for(const key of ['prompt','count','limit','model'])$(key).value=config[key];
   detect();
+  restoreStep(config);
  };
- row(t,[r.config.mode==='demo'?'Demo (simulated)':(r.config.mode==='external'?'API · ':'')+r.config.model,workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',optional(r.throughput),btn]);
+ row(t,[r.config.mode==='demo'?'Demo (simulated)':(r.config.mode==='external'?'API · ':'')+r.config.model,(r.config.load?'Load · ':'')+workload(r.config),new Date(r.date).toLocaleString(),r.config.count,r.config.limit,fmt(r.median_first)+' ms',fmt(r.median_latency)+' ms',optional(r.throughput),btn]);
  }
 }
 $('form').onsubmit=async e=>{
@@ -343,17 +389,18 @@ $('form').onsubmit=async e=>{
  if($('mode').value==='ollama'&&!models.includes(tag)&&!models.includes(tag+':latest')&&!confirm('If missing, download '+tag+' through Ollama before running?'))return;
  controller=new AbortController();$('cancel').hidden=false;
  const config={...readWorkload(),mode:selectedMode(),model:tag};
+ $('experimentFields').disabled=$('sweepFields').disabled=true;
  $('fields').disabled=$('result').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;
  $('message').textContent='Preparing benchmark…';$('sub').textContent=config.mode==='demo'?'Simulated data only':config.model;
  try{
  view(await runBenchmark(config,endpoint(),stage=>$('message').textContent=stage));
  await historyList();
  }catch(err){const cancelled=err.name==='AbortError';$('message').textContent=cancelled?'Benchmark cancelled':'Run failed';$('sub').textContent=cancelled?'Ready for another run.':err.message}
- finally{$('cancel').hidden=true;controller=null;$('fields').disabled=false;$('progress').hidden=true;detect()}
+ finally{$('cancel').hidden=true;controller=null;$('experimentFields').disabled=$('sweepFields').disabled=$('fields').disabled=false;$('progress').hidden=true;detect()}
 };
 async function runBenchmark(config,address,progress,comparison=false){
  const res=await fetch('/run',{signal:controller.signal,method:'POST',body:JSON.stringify(config),headers:{...targetHeaders(address),...(comparison?{"X-InferLab-Comparison":"1"}:{}),'Content-Type':'application/json'}});
- if(!res.ok)throw Error('Request failed');
+ if(!res.ok)throw Error(res.status===413?'Dataset too large. Use fewer or shorter prompts.':'Request failed · HTTP '+res.status);
  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
  let buffer='',result;
  while(true){
@@ -365,4 +412,4 @@ async function runBenchmark(config,address,progress,comparison=false){
  return result;
 }
 discover();historyList();
-</script><script src="/experiments.js"></script></html>
+</script><script src="/experiments.js"></script><script src="/sweeps.js"></script></html>

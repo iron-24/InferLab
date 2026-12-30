@@ -57,6 +57,15 @@ fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/sweeps.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../sweeps.js"),
+                )
+            }),
+        )
         .route("/history", get(history))
         .route("/connection", get(connection_info))
         .route("/models", get(models))

@@ -4,7 +4,7 @@ Ease of use comes first. Aim for a first successful benchmark within two minutes
 
 Update the relevant milestone after each verified change. Mark a phase complete only when its acceptance check passes. The earlier [Rust migration](../docs/rust-migration.md) covers phases 1–8.
 
-Phases 1–10 are complete. Phase 12 is complete. Next is Phase 13, workload generation. GPU worker support moved from 11A and 11B to 15A and 15B, after reporting and automation. Distribution and onboarding moved from Phase 11 to Phase 16, after all development through Phase 15.
+Phases 1–10 are complete. Phases 12 and 13 are complete. Next is Phase 14, hardware and inference profiling. GPU worker support moved from 11A and 11B to 15A and 15B, after reporting and automation. Distribution and onboarding moved from Phase 11 to Phase 16, after all development through Phase 15.
 
 ## [x] 9. Runtime abstraction and connections
 
@@ -30,11 +30,15 @@ Name and save workloads, choose multiple targets and compare against a baseline.
 
 **Verified** — The [dashboard comparison](../README.md#compare-engines-with-a-saved-workload) restored a named workload after reload and ran the same two-request prompt on Ollama `qwen2.5:0.5b` and vLLM `mlx-community/Qwen2.5-0.5B-Instruct-4bit`. Switching baselines recalculated percentages without rerunning. CSV and JSON matched the run IDs and measurements. Model differences and unknown settings triggered the deployment comparison label. Chrome also verified cancellation, Demo history restoration and narrow layouts. All 30 Rust tests in the Phase 12 snapshot and three JavaScript tests passed, along with formatting and Clippy. Run the comparison unit tests with `node --test tests/experiments.test.cjs`.
 
-## [ ] 13. Workload generation
+## [x] 13. Workload generation
 
 Add presets for concurrency, context and output-length sweeps, datasets, request rates and sustained tests. Show duration estimates, failure rates, latency distributions and saturation points.
 
 **Check** — Reproduce a saved sweep, verify offered versus achieved load, and retain useful diagnostics for partial failures.
+
+**Verified** — The [workload generator](../README.md#generate-a-workload) saved and restored a 1, 2, 4 concurrency sweep and ran it on local Ollama with `qwen2.5:0.5b`. At one slot, all six requests completed at 2 requests/s. At 50 offered requests/s, four of six arrivals were dropped. A short sustained test held 1 request/s. Local vLLM ran context length and output cap sweeps with `mlx-community/Qwen2.5-0.5B-Instruct-4bit`. These short tests verify scheduling and reporting only.
+
+Chrome verified dataset history restoration in Demo, cancellation with completed steps retained, JSON export, narrow layouts and the Phase 12 comparison flow. Deterministic Rust tests covered pacing, overload and partial dataset failure with saved diagnostics. Formatting, Clippy, 34 Rust tests and eight JavaScript tests passed in the local workspace. Run the dashboard logic tests with `node --test tests/*.test.cjs`.
 
 ## [ ] 14. Hardware and inference profiling
 

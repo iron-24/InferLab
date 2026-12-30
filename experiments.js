@@ -93,6 +93,7 @@ function setupExperiments(){
   $('cold').value=settings.cold?'cold':'warm';
   $('unique').value=settings.unique_prompts?'unique':'repeat';
   $('experimentName').value=name;
+  restoreSweep(settings.sweep);
   feedback('Workload loaded. Your targets are unchanged.');
  };
  function resetPreset(){
@@ -102,13 +103,18 @@ function setupExperiments(){
  for(const key of ['prompt','count','limit','concurrency','cold','unique']){
   $(key).addEventListener('input',resetPreset);
  }
+ $('sweepFields').addEventListener('input',resetPreset);
  $('quick').addEventListener('click',resetPreset);
  $('runs').addEventListener('click',e=>{if(e.target.closest('button'))resetPreset()});
  $('savePreset').onclick=()=>{
-  if(!validWorkload())return;
+  const settings=readWorkload();
+  if(!$('sweepPanel').hidden){
+   try{settings.sweep=sweepSettings();buildSteps(settings,settings.sweep)}
+   catch(error){feedback(error.message);return}
+  }else if(!validWorkload())return;
   const name=prompt('Name this workload. The prompt and settings will be stored in this browser.',$('presets').value)?.trim();
   if(!name||presets.has(name)&&!confirm('Replace this saved workload?'))return;
-  if(persist(new Map(presets).set(name,readWorkload()),name)){
+  if(persist(new Map(presets).set(name,settings),name)){
    $('experimentName').value=name;
    feedback('Saved workload · '+name);
   }
@@ -121,6 +127,7 @@ function setupExperiments(){
  };
  $('toggleCompare').onclick=()=>{
   const open=$('comparison').hidden;
+  if(open)showSweep(false);
   $('comparison').hidden=$('targetControls').hidden=!open;
   $('toggleCompare').setAttribute('aria-expanded',String(open));
   $('toggleCompare').textContent=open?'Hide comparison':'Compare engines';

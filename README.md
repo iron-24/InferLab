@@ -13,6 +13,44 @@ cd InferLab
 
 For an existing server, skip to [Connect to vLLM](#connect-to-vllm). For native Ollama, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
+## Generate a workload
+
+Use a sweep to see how one model responds as you change one setting. Start Ollama with an installed model or [start vLLM](#connect-to-vllm). From the repository root, launch the current dashboard and follow the URL in the terminal.
+
+```sh
+cargo run --locked -p inferlab-cli -- serve
+```
+
+### First real-model test
+
+1. In **Configuration**, choose **Ollama · Local** and an installed model such as `qwen2.5:0.5b`. For a local vLLM server choose **Local API · 8000** and its served model. Check the destination. The generator uses one model at a time and never pulls weights.
+2. Enter `Name two prime numbers.`, set **Requests** to 4, **Max tokens** to 16 and **Start** to Warm.
+3. Click **Generate workload**. Keep **Concurrency sweep** and `1, 2, 4`. Check the estimate for 12 measured requests plus three warm-ups. Click **Save workload** and name it `Concurrency check`.
+4. Click **Run workload**. Expect three rows. Compare **Achieved /s** with **P95 ms**. If more concurrency raises latency with little gain in completions, try the previous level.
+5. Click **Workload JSON** to keep the full report. Reload, select **Concurrency check** from **Saved workloads**, verify the current model and click **Run workload** again. To repeat on another engine, change the connection and model. **Run benchmark** runs the ordinary single configuration.
+
+### Choose a test type
+
+| Test | Example | What changes |
+| --- | --- | --- |
+| Concurrency sweep | `1, 2, 4` | Maximum requests in flight. Set Requests at least as high as the largest value. |
+| Context length | `256, 1024, 3072` | Pad the front of the prompt to the specified character length before optional numbering. Token counts vary by tokenizer. Maximum 4,000 characters. |
+| Output token cap | `16, 32, 64` | Change the generation ceiling from 8 to 512 tokens. The model can stop early. |
+| Request rate | `1, 2, 5` | Offer evenly spaced requests at each rate. Set Requests to 10 and Concurrency to 1 to see which rates a single slot can handle. |
+| Sustained load | `1` for 30 seconds | Hold one rate for a fixed window. Rate × seconds determines the number of requests. |
+| Prompt dataset | Paste lines or open a plain text file | Each nonempty line replaces the prompt for one request. Blank lines are ignored. Use **Repeat prompt** to avoid numbering. Keep the encoded request under 32 KB. |
+
+Use up to ten comma-separated settings and 1–50 requests per step. Rates are whole numbers from 1 to 50 requests/s. Steps run sequentially. Warm mode sends one excluded greeting per step. Estimates use the last displayed median for the same model and runtime when available, otherwise one second per request. Model loading, server queues and generation length can change the actual time.
+
+### Interpret load results
+
+- **Offered /s** is the requested arrival rate. **Achieved /s** counts successful requests per second across the measured window, including time for outstanding requests to finish. Unpaced tests start another request as soon as a slot opens.
+- **Failed** means an attempted request returned an error. **Dropped** means no request was sent because all slots were occupied or the scheduler missed its deadline. **Loss** combines both as a percentage of planned requests.
+- **P50**, **P95** and **P99** describe successful response times. With 50 or fewer samples P99 is the maximum. Saturation hints flag drops, achieved rates under 90% of the target, or at most 5% more completions per second alongside rising P95 at higher concurrency. Short runs and client limits can trigger these hints. Repeat before choosing a production setting.
+- **Cancel workload** stops the current step and skips remaining steps. Completed steps with successful samples stay in history, including request-level errors. **Open** restores one step. Use **Saved workloads** to restore the full plan. Export the report before reloading or starting another sweep to preserve step errors and the full sequence.
+
+Saved plans include plaintext prompts and dataset lines in browser storage. History and exported JSON can include prompts, responses, endpoints and errors. Use synthetic data when testing and review files before sharing.
+
 ## Compare engines with a saved workload
 
 Start Ollama with an installed model and [start vLLM](#connect-to-vllm). From the checkout, run `cargo run --locked -p inferlab-cli -- serve` and open [the dashboard](http://127.0.0.1:8765).
@@ -173,7 +211,7 @@ Each run sends 20 requests in total. When one finishes, the next starts until th
 
 For a single request without a warm-up, run `inferlab bench --cold --requests 1`. A cold label only means InferLab skipped the greeting. Check the reported load time because weights may still be resident. Unique prompts use prefixes such as `[Request 1]` and repeat across runs. They change the input and do not guarantee an empty cache.
 
-Press Ctrl+C during a CLI run or click **Cancel benchmark** in the dashboard to stop. Failed or cancelled workloads do not save partial results. Ollama may take time to release pending work.
+Press Ctrl+C during a CLI run or click **Cancel benchmark** in the dashboard to stop. Ordinary single runs save results only on success. Generated workloads retain completed steps and report individual failures. Ollama may take time to release pending work.
 
 ### Watch responses while keeping results separate
 
@@ -249,7 +287,7 @@ The CLI summary and dashboard show these metrics when Ollama reports the require
 | Prefill speed | Total processed input tokens divided by summed prefill seconds. |
 | Decode speed | Total generated tokens divided by summed decode seconds. This measures generation speed per active request, while throughput measures the whole workload. |
 
-Native Ollama and Demo use schema 2. Compatible API runs use schema 3 for nullable token counts and throughput. Look for `wall_ms`, `median_load_ms`, `median_prefill_ms`, `median_decode_ms`, `prefill_tps` and `decode_tps`. Rows follow submission order and include `request_prompt` for numbered inputs. Missing provider timings or undefined rates are omitted. Older records open with warm, repeated, single-worker defaults.
+Generated workload steps use schema 4 with a `config.load` object and optional `failures` indexed from 1. Ordinary native Ollama and Demo runs use schema 2. Compatible API runs use schema 3 for nullable token counts and throughput. Look for `wall_ms`, `median_load_ms`, `median_prefill_ms`, `median_decode_ms`, `prefill_tps` and `decode_tps`. Rows follow submission order and include `request_prompt` for numbered inputs. Missing provider timings or undefined rates are omitted. Older records open with warm, repeated, single-worker defaults.
 
 ## Troubleshooting
 
