@@ -15,7 +15,13 @@ dialog{width:min(420px,94vw);padding:24px;border:1px solid #dae0ea;border-radius
 dialog::backdrop{background:#101c3859}
 #destination{display:block;overflow-wrap:anywhere;margin-top:6px}
 #connectError{display:block;min-height:30px;color:#a63131;margin-top:10px}
-#remember{width:auto}
+#connect input[type=checkbox]{width:auto;accent-color:#5146dc}
+#connect{overflow-wrap:anywhere;max-height:90dvh}
+#connectButton{background:#5146dc;color:white;border:0}
+#connect small{display:block;margin-top:6px}
+#checkedServer{background:#f0f8f4;color:#206247;border-radius:8px;padding:12px;margin-top:14px}
+#probe{margin-top:16px}
+#reconnect{padding:5px 9px;font-size:13px}
 #quick{width:100%;padding:12px;background:#5146dc;color:white;border:none;margin-top:16px}
 #run{background:#fff;color:#4539b7;border:1px solid #bcb7f9}
 #run:hover{background:#f2f1ff}
@@ -74,14 +80,30 @@ dialog::backdrop{background:#101c3859}
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
 <h1>Inference benchmark</h1><p>Choose a model and run a quick benchmark, or try Demo with simulated results.</p>
 <dialog id="connect" aria-labelledby="connectTitle"><form id="connectForm" style="padding:0;border:none">
-<h2 id="connectTitle">Connect an API server</h2>
-<label for="apiUrl">OpenAI-compatible base URL</label>
-<input id="apiUrl" type="url" required placeholder="http://localhost:8000/v1" autocomplete="off">
-<small>Use a trusted server. For protected endpoints, launch with --url and --api-key-env.</small>
+<h2 id="connectTitle">Connect a server</h2>
+<div id="credentials">
+<small>Use a running vLLM or OpenAI-compatible chat server.</small>
+<label for="apiUrl">Server address</label>
+<input id="apiUrl" required placeholder="http://localhost:8000/v1" autocomplete="off" spellcheck="false">
+<small>Paste the base URL. We'll add /v1 for a bare host.</small>
+<label for="apiKey">API key (if required)</label>
+<input id="apiKey" type="password" autocomplete="off" placeholder="Session only by default">
+<small>Only use a trusted server. Remote keys require HTTPS.</small>
+<details><summary>Compatibility</summary>
+<label><input type="checkbox" id="noUsage"> Skip token counts if the server rejects stream_options</label></details>
+</div>
+<div id="selection" hidden>
+<div id="checkedServer" role="status"></div><small id="metricsCheck"></small>
+<label for="connectModel">Model</label><select id="connectModel"></select>
+<input id="manualId" aria-label="Exact model ID" placeholder="Exact model ID">
+<button type="button" id="probe">Test streaming</button>
+<small id="probeStatus" role="status"></small>
 <label for="alias">Connection name (optional)</label><input id="alias" maxlength="50" placeholder="GPU workstation">
 <label><input type="checkbox" id="remember" checked> Remember this address in this browser</label>
+<label id="saveLabel"><input type="checkbox" id="saveKey"> Save key in system credential store</label>
+</div>
 <small role="status" id="connectError"></small>
-<div class="line"><button id="close" type="button">Cancel</button><button id="connectButton">Connect</button></div>
+<div class="actions"><button id="close" type="button">Cancel</button><button hidden id="back" type="button">Back</button><button id="connectButton">Test connection</button></div>
 </form></dialog>
 <dialog id="share" aria-labelledby="shareTitle">
 <div class="line"><h2 id="shareTitle">Review export</h2><button id="closeShare">Close</button></div>
@@ -140,7 +162,7 @@ What is the capital of France?</textarea></label><label>Or open a text file<inpu
 <form id="form"><fieldset id="fields">
 <h2>Configuration</h2>
 <div class="line"><label for="mode">Connection</label><button type="button" id="add">+ Add server</button></div><select id="mode"><option value="ollama">Ollama · Local</option><option value="demo">Demo · Simulated data</option></select>
-<div id="modelBox"><small id="destination"></small><button type="button" hidden id="forget">Forget connection</button>
+<div id="modelBox"><small id="destination"></small><button type="button" hidden id="reconnect">Reconnect</button> <button type="button" hidden id="forget">Forget connection</button>
 <div class="line"><label for="picker">Model</label><button type="button" id="refresh" style="padding:4px 10px;margin-top:10px">Refresh</button></div>
 <select id="picker" aria-label="Installed models"><option value="">Enter a model tag…</option></select>
 <input id="model" aria-label="Model tag" placeholder="e.g. qwen2.5:0.5b" required>
@@ -190,9 +212,6 @@ try {
  if(Array.isArray(data)) saved=data.filter(item=>item&&typeof item.name==='string'&&typeof item.url==='string');
 } catch { /* Browser storage may be disabled. */ }
 
-function targetHeaders(endpoint){
- return endpoint?{'X-InferLab-URL':endpoint}:{};
-}
 async function inspect(endpoint){
  const response=await fetch('/connection',{headers:targetHeaders(endpoint)});
  if(!response.ok)throw Error('Unable to check this server. Refresh and try again.');
@@ -238,7 +257,7 @@ function showInfo(info){
 async function detect(){
  const ticket=++revision;
  syncModel();
- $('forget').hidden=!saved.some(item=>item.url===endpoint());
+ connectionActions();
  if(selectedMode()==='demo'){
   $('status').textContent='Demo · Simulated measurements';
   $('refresh').disabled=false;
@@ -247,7 +266,7 @@ async function detect(){
  $('refresh').disabled=true;
  $('status').textContent='Checking connection…';
  try{
-  const info=await inspect(endpoint());
+  const info=await checkSelected(endpoint());
   if(ticket===revision)showInfo(info);
  }catch(error){
   if(ticket===revision)showInfo({mode:selectedMode(),error:error.message});
@@ -268,52 +287,6 @@ $('picker').onchange=()=>{
  if(!$('model').hidden)$('model').focus();
 };
 $('refresh').onclick=()=>detect();
-$('forget').onclick=()=>{
- const url=endpoint();
- saved=saved.filter(item=>item.url!==url);
- saveList();
- $('mode').selectedOptions[0].remove();
- $('mode').value='demo';
- $('mode').onchange();
-};
-$('add').onclick=()=>{
- $('connectError').textContent='';
- $('connect').showModal();
-};
-$('close').onclick=()=>$('connect').close();
-$('connectForm').onsubmit=async e=>{
- e.preventDefault();
- $('connectError').textContent='Checking the server…';
- $('connectButton').disabled=true;
- try{
-  const url=new URL($('apiUrl').value.trim());
-  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)
-   throw Error('Enter an HTTP or HTTPS base URL without credentials, query or fragment.');
-  if(url.pathname==='/')url.pathname='/v1';
-  const address=url.href.replace(/\/+$/,'');
-  const info=await inspect(address);
-  if(!$('connect').open)return;
-  if(info.error)throw Error(info.error);
-  const name=$('alias').value.trim()||url.host;
-  const existing=Array.from($('mode').options).find(option=>option.value===address);
-  if(existing)existing.textContent=name;
-  else addOption(name,address);
-  if($('remember').checked){
-   saved=saved.filter(item=>item.url!==address);
-   saved.push({name,url:address});
-   saveList();
-  }
-  $('mode').value=address;
-  $('model').value='';
-  revision++;
-  $('refresh').disabled=false;
-  $('forget').hidden=!saved.some(item=>item.url===address);
-  showInfo(info);
-  $('connect').close();
-  $('connectForm').reset();
- }catch(error){$('connectError').textContent=error.message;}
- finally{$('connectButton').disabled=false;}
-};
 $('quick').onclick=()=>{
  $('count').value=3;
  $('limit').value=64;
@@ -327,7 +300,7 @@ async function discover(){
  const ticket=revision;
  const [primary,local]=await Promise.all([
   inspect('').catch(()=>({error:'Start the server and refresh.',mode:'ollama'})),
-  inspect(localApi).catch(()=>null)
+  saved.some(s=>s.url===localApi&&s.protected)?null:inspect(localApi).catch(()=>null)
  ]);
  const first=$('mode').options[0];
  if(primary.mode==='external'){
@@ -340,7 +313,7 @@ async function discover(){
  if(!primary.models?.length&&primary.mode==='ollama'){
   $('mode').value=local?.models?.length?localApi:'demo';
  }
- $('forget').hidden=!saved.some(item=>item.url===endpoint());
+ connectionActions();
  if(selectedMode()==='demo'){
   $('status').textContent='Demo ready · Add a server or start Ollama';
   syncModel();
@@ -454,5 +427,5 @@ async function runBenchmark(config,address,progress,comparison=false){
  if(!result)throw Error('Run interrupted');
  return result;
 }
-discover();historyList();
-</script><script src="/profile.js"></script><script src="/experiments.js"></script><script src="/sweeps.js"></script><script src="/reports.js"></script></html>
+
+</script><script src="/profile.js"></script><script src="/experiments.js"></script><script src="/sweeps.js"></script><script src="/reports.js"></script><script src="/connections.js"></script></html>

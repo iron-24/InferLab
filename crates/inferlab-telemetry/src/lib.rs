@@ -225,6 +225,14 @@ impl Sampler {
     }
 }
 
+/// Probe optional vLLM metrics without attaching inference credentials.
+pub async fn has_vllm_metrics(base: &str) -> bool {
+    match vllm::Metrics::new(base) {
+        Some(metrics) => metrics.read().await.is_some(),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

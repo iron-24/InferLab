@@ -1,4 +1,5 @@
 //! Loopback-only HTTP dashboard.
+mod connections;
 use axum::{
     Json, Router,
     body::{Body, Bytes},
@@ -29,6 +30,7 @@ struct App {
     connection: Connection,
     dir: PathBuf,
     slot: Arc<Semaphore>,
+    sessions: connections::Sessions,
 }
 
 pub async fn serve(connection: Connection) -> io::Result<()> {
@@ -40,6 +42,7 @@ pub async fn serve(connection: Connection) -> io::Result<()> {
             connection,
             dir: "runs".into(),
             slot: Arc::new(Semaphore::new(1)),
+            sessions: Default::default(),
         }),
     )
     .await
@@ -84,6 +87,16 @@ fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/connections.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../connections.js"),
+                )
+            }),
+        )
+        .route("/connect", post(connections::action))
         .route("/history", get(history))
         .route("/connection", get(connection_info))
         .route("/models", get(models))
@@ -113,14 +126,20 @@ async fn local_only(req: Request, next: Next) -> Response {
     response
 }
 
-// A browser-selected target always gets a fresh unauthenticated client.
+// Browser sessions are bound to a single API base URL.
 // Credentials supplied at launch are scoped to the original CLI connection.
 fn target(app: &App, headers: &HeaderMap) -> Result<Connection, String> {
     let Some(header) = headers.get("x-inferlab-url") else {
         return Ok(app.connection.clone());
     };
     let url = header.to_str().map_err(|_| "Invalid API base URL")?;
-    Connection::compatible(url, None, 180, true).map_err(|e| e.to_string())
+    if let Some(id) = headers.get("x-inferlab-session") {
+        return app
+            .sessions
+            .get(url, id.to_str().map_err(|_| "Invalid session")?);
+    }
+    Connection::compatible(url, None, 180, !headers.contains_key("x-inferlab-no-usage"))
+        .map_err(|e| e.to_string())
 }
 
 async fn connection_info(State(app): State<App>, headers: HeaderMap) -> Json<Value> {

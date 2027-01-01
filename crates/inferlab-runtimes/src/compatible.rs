@@ -105,6 +105,7 @@ struct Catalog {
 #[derive(Deserialize)]
 struct Entry {
     id: String,
+    owned_by: Option<String>,
 }
 
 impl InferenceRuntime for Compatible {
@@ -120,6 +121,12 @@ impl InferenceRuntime for Compatible {
             .json()
             .await
             .map_err(|_| Error::Invalid("Expected a model list from /models. Check --url."))?;
+        let vllm = data.data.iter().any(|entry| {
+            entry
+                .owned_by
+                .as_deref()
+                .is_some_and(|owner| owner.eq_ignore_ascii_case("vllm"))
+        });
         let mut models: Vec<_> = data
             .data
             .into_iter()
@@ -133,7 +140,7 @@ impl InferenceRuntime for Compatible {
             capabilities.push("Token counts when reported")
         }
         Ok(Discovery {
-            engine: "OpenAI-compatible",
+            engine: if vllm { "vLLM" } else { "OpenAI-compatible" },
             endpoint: self.base.clone(),
             models,
             capabilities,

@@ -60,6 +60,29 @@ impl Connection {
             }
         }
     }
+    /// One explicit generation check. No model pulls, history or response text.
+    pub async fn probe(&self, model: String) -> std::result::Result<bool, RunError> {
+        let config = BenchmarkConfig::try_from(inferlab_core::RunRequest {
+            mode: self.mode(),
+            model,
+            workload: Default::default(),
+            prompt: "Reply with OK.".into(),
+            count: 1,
+            limit: 16,
+        })?;
+        async fn test<A: InferenceRuntime>(adapter: &A, c: &BenchmarkConfig) -> Result<bool> {
+            let session = adapter.open(c, None).await?;
+            let sample = adapter
+                .sample(&session.state, c.prompt(), Some(0), &mut |_| {})
+                .await?;
+            Ok(sample.tokens.is_some())
+        }
+        Ok(match &self.external {
+            Some(api) => test(api, &config).await?,
+            None => test(&Ollama::local(self.port)?, &config).await?,
+        })
+    }
+
     pub async fn run(
         self,
         c: BenchmarkConfig,
