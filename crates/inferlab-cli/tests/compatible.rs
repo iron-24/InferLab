@@ -126,3 +126,56 @@ fn missing_usage_preserves_latency_and_interrupted_stream_fails() {
     assert!(result["throughput"].is_null());
     assert!(!server.join().unwrap()[1].contains("stream_options"));
 }
+
+#[test]
+fn profile_does_not_forward_credentials_or_require_metrics() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, server) = fixture(vec![
+        ("403 Forbidden", "protected".into()),
+        ("200 OK", format!("{TEXT}data: [DONE]\n\n")),
+    ]);
+    let out = command(&dir, &url, "bench")
+        .args(["--profile", "--model", "test", "--cold", "--requests", "1"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let requests = server.join().unwrap();
+    assert!(requests[0].starts_with("GET /metrics "));
+    assert!(!requests[0].to_lowercase().contains("authorization"));
+    assert!(requests[1].contains("Bearer private-fixture-key"));
+    let json = String::from_utf8(out.stdout).unwrap();
+    assert!(!json.contains("private-fixture-key"));
+    let data: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(data["profile"]["requests"][0]["request"], 1);
+    assert!(
+        data["profile"]["notes"]
+            .to_string()
+            .contains("No vLLM counters")
+    );
+    assert!(data["profile"]["tokens_per_client_gpu_joule"].is_null());
+}
+
+#[test]
+fn profile_samples_queue_and_prefix_counters() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url,server)=fixture(vec![
+        ("200 OK","vllm:num_requests_waiting 1\nvllm:prefix_cache_hits_total 100\nvllm:prefix_cache_queries_total 200\n".into()),
+        ("200 OK",format!("{TEXT}data: [DONE]\n\n")),
+        ("200 OK","vllm:num_requests_waiting 0\nvllm:prefix_cache_hits_total 104\nvllm:prefix_cache_queries_total 205\n".into()),
+    ]);
+    let out = command(&dir, &url, "bench")
+        .args(["--profile", "--model", "test", "--cold", "--requests", "1"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out.stderr);
+    let requests = server.join().unwrap();
+    assert!(requests[2].starts_with("GET /metrics "));
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["profile"]["prefix_hit_pct"], 80.);
+    assert_eq!(data["profile"]["metrics"]["server_waiting"]["peak"], 1.);
+    assert!(
+        data["profile"]["notes"]
+            .to_string()
+            .contains("waiting requests")
+    );
+}

@@ -49,9 +49,14 @@ function csvCell(value){
 
 function comparisonCsv(report){
  const records=report.runs.map((run,index)=>{
-  const {delta,...target}=run;
+  const {delta,profile,...target}=run;
   const fields={experiment:report.name,kind:report.kind,baseline:index===report.baseline,
    ...report.workload,...target,unknown:report.unknown.join(' | '),different:report.different.join(' | ')};
+  if(report.runs.some(r=>r.profile)){
+   for(const key of ['client_gpu_pct','client_cpu_pct','server_waiting','server_kv_pct'])
+    fields[key+'_peak']=profile?.metrics[key]?.peak??null;
+   fields.prefix_hit_pct=profile?.prefix_hit_pct??null;
+  }
   for(const key of Object.keys(metrics))fields[key+'_change_pct']=delta[key];
   return fields;
  });
@@ -196,13 +201,6 @@ function setupExperiments(){
   showTargets();
   feedback(targets.length===1?'Baseline added. Choose another connection or model.':'Ready to compare. Review the destinations before running.');
  };
- function download(content,type,extension){
-  const link=document.createElement('a');
-  link.href=URL.createObjectURL(new Blob([content],{type}));
-  link.download='inferlab-comparison.'+extension;
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
- }
  function render(report){
   $('report').hidden=false;
   $('reportTitle').textContent=report.name+' · '+report.workload.count+' requests per target';
@@ -213,7 +211,8 @@ function setupExperiments(){
   $('comparisonNote').textContent=notes.join('. ');
   const table=$('comparisonRows');
   table.replaceChildren();
-  row(table,['Target',...Object.values(metrics)],true);
+  const profiled=report.runs.some(r=>r.profile);
+  row(table,['Target',...Object.values(metrics),...(profiled?['Profile']:[])],true);
   report.runs.forEach((run,index)=>{
    const title=document.createElement('b'),model=document.createElement('small');
    title.textContent=run.engine+(index===report.baseline?' · baseline':'');
@@ -229,15 +228,17 @@ function setupExperiments(){
     }
     return cell;
    });
+   if(profiled)cells.push(profileButton(run));
    row(table,[title,...cells]);
   });
-  $('exportJson').onclick=()=>download(JSON.stringify(report,null,2),'application/json','json');
-  $('exportCsv').onclick=()=>download(comparisonCsv(report),'text/csv;charset=utf-8','csv');
+  $('comparisonReport').onclick=()=>openReport(report);
+  $('exportJson').onclick=()=>openReport(report,'json');
+  $('exportCsv').onclick=()=>openReport(report,'csv');
  }
  $('stopComparison').onclick=()=>controller?.abort();
  $('compare').onclick=async()=>{
   if(!validWorkload()||targets.length<2||controller)return;
-  const settings=readWorkload(),runs=[];
+  const settings={...readWorkload(),profile:$('profileEnabled').checked},runs=[];
   const name=$('experimentName').value.trim()||'Engine comparison';
   controller=new AbortController();
   resetReport();
@@ -251,6 +252,7 @@ function setupExperiments(){
     const result=await runBenchmark(config,address,progress,true);
     const summary={...target,model:result.config.model,digest:result.digest??null,id:result.id,date:result.date};
     for(const key of Object.keys(metrics))summary[key]=result[key]??null;
+    if(result.profile)summary.profile=result.profile;
     runs.push(summary);
     view(result);
    }

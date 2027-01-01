@@ -66,6 +66,24 @@ fn router(app: App) -> Router {
                 )
             }),
         )
+        .route(
+            "/profile.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../profile.js"),
+                )
+            }),
+        )
+        .route(
+            "/reports.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../reports.js"),
+                )
+            }),
+        )
         .route("/history", get(history))
         .route("/connection", get(connection_info))
         .route("/models", get(models))

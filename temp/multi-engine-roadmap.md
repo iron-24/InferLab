@@ -4,7 +4,7 @@ Ease of use comes first. Aim for a first successful benchmark within two minutes
 
 Update the relevant milestone after each verified change. Mark a phase complete only when its acceptance check passes. The earlier [Rust migration](../docs/rust-migration.md) covers phases 1–8.
 
-Phases 1–10 are complete. Phases 12 and 13 are complete. Next is Phase 14, hardware and inference profiling. GPU worker support moved from 11A and 11B to 15A and 15B, after reporting and automation. Distribution and onboarding moved from Phase 11 to Phase 16, after all development through Phase 15.
+Phases 1–10 and 12–15 are implemented. Phase 15 passed local checks. Hosted CI verification awaits a GitHub run. GPU worker integration (15A and 15B) remains deferred. Distribution and onboarding moved from Phase 11 to Phase 16 and remain on hold.
 
 ## [x] 9. Runtime abstraction and connections
 
@@ -40,19 +40,29 @@ Add presets for concurrency, context and output-length sweeps, datasets, request
 
 Chrome verified dataset history restoration in Demo, cancellation with completed steps retained, JSON export, narrow layouts and the Phase 12 comparison flow. Deterministic Rust tests covered pacing, overload and partial dataset failure with saved diagnostics. Formatting, Clippy, 34 Rust tests and eight JavaScript tests passed in the local workspace. Run the dashboard logic tests with `node --test tests/*.test.cjs`.
 
-## [ ] 14. Hardware and inference profiling
+## [x] 14. Hardware and inference profiling
 
 Offer optional Apple Silicon, NVIDIA and vLLM telemetry. Align resource, cache and queue timelines with requests. Distinguish the client machine from the inference host.
 
 **Check** — Correlate a slowdown with available counters. Complete a normal run when telemetry is missing or inaccessible.
 
-## [ ] 15. Reporting and automation
+**Verified** — [Optional profiling](../README.md#profile-hardware-and-inference) works from the CLI, dashboard, comparisons and generated workloads. On an Apple Silicon Mac, a live vLLM sweep with eight requests per step showed P95 rising from 326 ms at concurrency 1 to 532 ms at concurrency 4. The server queue peaked at zero and two waiting requests respectively. These are observations from one run. The client and server counters have separate labels.
+
+After switching to direct macOS counter reads, three runs per condition with six requests each showed median measured windows 1.1% shorter for Ollama and 0.1% shorter for vLLM with profiling on. Treat those small differences as run-to-run variation. The measurement excludes setup and final reads. A compatible endpoint without vLLM metrics still produced a saved benchmark. A fixture verified access denial and credential isolation. The local workspace passed 40 Rust tests, eight JavaScript tests, formatting and Clippy. Chrome verified history, timeline selection, cancellation and exports.
+
+**Coverage** — NVIDIA parsing and energy integration have fixture coverage only. Verify on an NVIDIA machine when available. Apple Silicon profiling uses unprivileged counters and omits power and temperature.
+
+## [x] 15. Reporting and automation (verified locally)
 
 Add portable HTML reports, experiment import and export, regression thresholds and CI exit codes. Preview sensitive content before sharing and offer redaction.
 
 **Check** — Reopen an exported experiment, reproduce its workload and demonstrate both passing and failing regression checks in CI.
 
-## [ ] 15A. Attach an existing GPU worker
+**Verified locally** — The [reporting guide](../README.md#share-a-report-or-repeat-an-experiment) covers offline HTML, private JSON, comparison CSV, previews and redaction. Chrome reopened a dataset sweep, reproduced its configuration, checked a simulated report offline and tested comparison export and import using local Ollama through both native and compatible endpoints. Restoring never runs an imported endpoint. The [regression command](../README.md#check-for-regressions-in-ci) passed equal Demo runs and rejected a fixture with 25% higher latency and 20% lower throughput. Invalid input returned code 2. Local checks passed 42 Rust tests, 12 JavaScript tests, formatting and Clippy.
+
+**Pending** — Confirm the [GitHub Actions workflow](../.github/workflows/regression.yml) on a pull request or manual dispatch after pushing. It runs the tested pass, fail and invalid-input cases offline. No worker provisioning is involved.
+
+## [ ] 15A. Attach an existing GPU worker (deferred)
 
 Let each experiment target a named inference worker independently. In **Add connection**, offer Local, Docker, Modal and custom endpoints. Ask for the API base URL and optional credential reference. Detect models, check streaming and show which machine will receive the prompt before starting. Reuse Phase 10 for compatible endpoints.
 
@@ -62,7 +72,7 @@ Let each experiment target a named inference worker independently. In **Add conn
 
 **Check** — Select one Docker-hosted worker and one Modal endpoint, benchmark the same workload, reconnect after a restart and export both results without credentials. Show a recovery action for unreachable endpoints, expired access and missing models.
 
-## [ ] 15B. Launch an individual Modal GPU worker
+## [ ] 15B. Launch an individual Modal GPU worker (deferred)
 
 Let the user choose a model, GPU type, region where supported, concurrency and idle timeout. Show a cost estimate, a spending limit and a confirmation before any billable launch. Track startup, readiness, warm-up and measured time separately. Associate the deployment with the experiment, support cancellation and clean up resources InferLab created. Keep externally managed endpoints under their owner's control.
 

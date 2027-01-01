@@ -51,6 +51,25 @@ dialog::backdrop{background:#101c3859}
 #sweepProgress{accent-color:#5146dc;width:100%}
 #sweepIssues{max-height:180px;overflow:auto;overflow-wrap:anywhere;color:#913516}
 #sweepPanel button:disabled{cursor:default}
+#profileEnabled{width:auto;accent-color:#5146dc;margin:0 8px 0 0}
+#profilePanel{margin:16px 0 20px;padding:16px;background:#f6f7fc;border-radius:12px;overflow-wrap:anywhere}
+#profileTitle{font-size:16px}
+#profileSvg{display:block;width:100%;overflow:visible;margin:12px 0}
+#profileRange{accent-color:#5146dc;padding:0}
+#profileNotes{padding-left:18px;color:#47566e;font-size:13px;line-height:1.5}
+#profileNotes:empty{display:none}
+#profileStats,#profileValue,#profileCaption{display:block;margin-top:6px;font-variant-numeric:tabular-nums}
+#share{width:min(960px,95vw);max-height:94vh;padding:20px}
+#share .line,#share .actions{flex-wrap:wrap;gap:10px}
+#share select{width:auto;max-width:100%}
+#share label{margin:0}
+#redact{width:auto;accent-color:#5146dc}
+#sharePreview,#rawPreview{display:block;width:100%;height:49vh;max-height:none;margin:12px 0;border:1px solid #dae0ea;border-radius:10px;background:#f5f6fa}
+#rawPreview{padding:14px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere}
+#shareWarning{display:block;margin:10px 0}
+#downloadReport{background:#5146dc;color:white}
+#runActions{display:flex;flex-wrap:wrap;gap:6px}
+#runActions button{padding:7px 10px}
 </style>
 <header><strong><span style="color:#5146dc">◩</span> InferLab</strong><small id="status">Checking Ollama…</small></header>
 <h1>Inference benchmark</h1><p>Choose a model and run a quick benchmark, or try Demo with simulated results.</p>
@@ -64,10 +83,20 @@ dialog::backdrop{background:#101c3859}
 <small role="status" id="connectError"></small>
 <div class="line"><button id="close" type="button">Cancel</button><button id="connectButton">Connect</button></div>
 </form></dialog>
+<dialog id="share" aria-labelledby="shareTitle">
+<div class="line"><h2 id="shareTitle">Review export</h2><button id="closeShare">Close</button></div>
+<div class="actions"><select id="reportFormat" aria-label="Export format"><option value="html">HTML report</option><option value="json">Experiment JSON</option><option value="csv">Comparison CSV</option></select>
+<label id="redactLabel"><input id="redact" type="checkbox" checked> Hide private details</label></div>
+<small id="shareWarning"></small>
+<iframe id="sharePreview" sandbox title="Offline report preview"></iframe>
+<pre id="rawPreview" hidden></pre>
+<div class="line"><button id="restoreReport" hidden>Restore workload</button><button id="downloadReport">Download HTML</button></div>
+</dialog>
 <section id="workspace">
 <fieldset id="experimentFields">
 <div class="line"><div class="actions">
 <select aria-label="Saved workloads" id="presets"><option value="">Saved workloads…</option></select>
+<button id="importExperiment">Import JSON</button><input type="file" id="experimentFile" accept=".json,application/json" hidden>
 <button id="savePreset">Save workload</button><button id="deletePreset" hidden>Delete</button>
 </div><div class="actions"><button id="toggleSweep" aria-controls="sweepPanel" aria-expanded="false">Generate workload</button><button id="toggleCompare" aria-expanded="false" aria-controls="comparison">Compare engines</button></div></div>
 <div id="comparison" hidden>
@@ -76,7 +105,7 @@ dialog::backdrop{background:#101c3859}
 <div class="actions"><button id="clearTargets">Clear targets</button><button id="compare" disabled>Run comparison</button></div></div>
 <div class="table-wrap"><table id="targets"></table></div>
 <div id="report" hidden>
-<div class="line"><h2 id="reportTitle">Comparison</h2><div class="actions"><button id="exportCsv">↓ CSV</button><button id="exportJson">↓ JSON</button></div></div>
+<div class="line"><h2 id="reportTitle">Comparison</h2><div class="actions"><button id="comparisonReport">Report</button><button id="exportCsv">↓ CSV</button><button id="exportJson">↓ JSON</button></div></div>
 <small id="comparisonNote"></small><div class="table-wrap"><table id="comparisonRows"></table></div>
 </div></div>
 </fieldset>
@@ -100,7 +129,7 @@ What is the capital of France?</textarea></label><label>Or open a text file<inpu
 <small id="sweepStatus" role="status"></small>
 <progress hidden id="sweepProgress"></progress><button hidden id="stopSweep">Cancel workload</button>
 <div id="sweepResults" hidden>
-<div class="line"><h2 id="sweepTitle"></h2><button id="sweepJson">↓ Workload JSON</button></div>
+<div class="line"><h2 id="sweepTitle"></h2><div class="actions"><button id="workloadReport">Report</button><button id="sweepJson">↓ Workload JSON</button></div></div>
 <div class="table-wrap"><table id="sweepTable"></table></div>
 <small id="sweepNote"></small><div id="sweepIssues"></div>
 </div>
@@ -121,6 +150,8 @@ What is the capital of France?</textarea></label><label>Or open a text file<inpu
 <details id="targetInfo"><summary>Target details (optional)</summary>
 <small>Enter known settings only. Leave unknowns blank. Keep secrets out of these fields.</small></details>
 <button type="button" id="addTarget">+ Add target</button></div>
+<label><input id="profileEnabled" type="checkbox">Enable hardware profiling</label>
+<small>Sample this computer and available server metrics. Demo skips profiling.</small>
 <button type="button" id="quick">Quick benchmark · 3 requests</button>
 <small>Uses the sample prompt and a 64-token cap.</small>
 <label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required>Explain how a GPU speeds up matrix multiplication in three sentences.</textarea>
@@ -128,7 +159,15 @@ What is the capital of France?</textarea></label><label>Or open a text file<inpu
 <div class="line"><div><label for="concurrency">Concurrency</label><input id="concurrency" type="number" required min="1" max="50" value="1"></div><div><label for="cold">Start</label><select id="cold"><option value="warm">Warm · 1 greeting</option><option value="cold">Cold · no warm-up</option></select></div></div>
 <label for="unique">Prompt strategy</label><select id="unique"><option value="repeat">Repeat prompt</option><option value="unique">Unique numbered prompts</option></select>
 <button id="run">▶ &nbsp; Run benchmark</button></fieldset><button type="button" id="cancel" hidden>Cancel benchmark</button><small>Concurrency sets the maximum requests in flight. Cold skips warm-up without unloading the model.</small></form>
-<section><div class="line"><h2>Run results</h2><button id="export" hidden>↓ JSON</button></div>
+<section><div class="line"><h2>Run results</h2><div id="runActions"><button id="runReport" hidden>Report</button><button id="export" hidden>↓ JSON</button></div></div>
+<div id="profilePanel" hidden>
+<h2 id="profileTitle"></h2><small id="profileCaption"></small>
+<div id="profilePlot"><label for="counter">Timeline</label><select id="counter"></select>
+<small id="profileStats"></small>
+<svg id="profileSvg" role="img" aria-label="Counter timeline above request spans" preserveAspectRatio="none"></svg>
+<input id="profileRange" type="range" aria-label="Inspect sample" min="0" step="1">
+<small id="profileValue"></small><small>Violet · selected counter &nbsp; Teal · requests in submission order</small>
+</div><ul id="profileNotes"></ul></div>
 <div id="empty" class="empty"><svg width="116" height="65" viewBox="0 0 116 65" fill="none"><path d="M0 35H31L43 10L59 56L72 24L81 35H116" stroke="#564cdb" stroke-width="4" stroke-linejoin="round"/></svg><b id="message" role="status">Ready for your first run</b><small id="sub">Run a benchmark or select Demo to explore.</small><progress hidden id="progress"></progress></div>
 <div id="result" hidden><p id="name"></p><div class="metrics" id="metrics"></div>
 <div class="line"><b>Request latency</b><small id="peak"></small></div>
@@ -313,7 +352,9 @@ function row(table,values,heading=false){
 }
 function view(r){
  current=r;
- $('empty').hidden=true;$('result').hidden=$('export').hidden=false;
+ if(r.profile)profiledRuns.set(r.profile,r);
+ showProfile(r.profile,r.config.model);
+ $('empty').hidden=true;$('result').hidden=$('runReport').hidden=$('export').hidden=false;
  const c=r.config;
  $('name').textContent=(c.mode==='demo'?'SIMULATED · ': '')+c.model+' · '+c.count+' requests · '+c.limit+' token cap · '+workload(c);
  if(c.load)$('name').append(' · '+r.rows.length+' successful · '+(r.failures?.length||0)+' failed or dropped');
@@ -342,9 +383,8 @@ function view(r){
  for(const failure of r.failures||[])row($('details'),[failure.request,failure.error]);
  $('sample').textContent=(r.rows[0].request_prompt||c.prompt)+'\n\n'+r.rows[0].text;
 }
-$('export').onclick=()=>{
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(current,null,2)],{type:'application/json'}));a.download=current.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
+$('export').onclick=()=>openReport(current,'json');
+$('runReport').onclick=()=>openReport(current);
 async function historyList(){
  let list;
  try{
@@ -364,6 +404,7 @@ async function historyList(){
  btn.onclick=()=>{
   if($('fields').disabled)return;
   const config=r.config;
+  $('profileEnabled').checked=!!config.profile;
   view(r);
   window.scrollTo(0,0);
   if(config.mode==='demo'||(config.mode==='ollama'&&$('mode').options[0].value==='ollama')){
@@ -390,7 +431,7 @@ $('form').onsubmit=async e=>{
  controller=new AbortController();$('cancel').hidden=false;
  const config={...readWorkload(),mode:selectedMode(),model:tag};
  $('experimentFields').disabled=$('sweepFields').disabled=true;
- $('fields').disabled=$('result').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;
+ $('fields').disabled=$('result').hidden=$('runReport').hidden=$('export').hidden=true;$('empty').hidden=$('progress').hidden=false;
  $('message').textContent='Preparing benchmark…';$('sub').textContent=config.mode==='demo'?'Simulated data only':config.model;
  try{
  view(await runBenchmark(config,endpoint(),stage=>$('message').textContent=stage));
@@ -399,6 +440,8 @@ $('form').onsubmit=async e=>{
  finally{$('cancel').hidden=true;controller=null;$('experimentFields').disabled=$('sweepFields').disabled=$('fields').disabled=false;$('progress').hidden=true;detect()}
 };
 async function runBenchmark(config,address,progress,comparison=false){
+ $('profilePanel').hidden=true;
+ if($('profileEnabled').checked&&config.mode!=='demo')config={...config,profile:true};
  const res=await fetch('/run',{signal:controller.signal,method:'POST',body:JSON.stringify(config),headers:{...targetHeaders(address),...(comparison?{"X-InferLab-Comparison":"1"}:{}),'Content-Type':'application/json'}});
  if(!res.ok)throw Error(res.status===413?'Dataset too large. Use fewer or shorter prompts.':'Request failed · HTTP '+res.status);
  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -412,4 +455,4 @@ async function runBenchmark(config,address,progress,comparison=false){
  return result;
 }
 discover();historyList();
-</script><script src="/experiments.js"></script><script src="/sweeps.js"></script></html>
+</script><script src="/profile.js"></script><script src="/experiments.js"></script><script src="/sweeps.js"></script><script src="/reports.js"></script></html>

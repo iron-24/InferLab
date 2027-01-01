@@ -150,7 +150,8 @@ function renderSweep(report){
  $('sweepTitle').textContent=report.model+' · '+report.kind;
  const table=$('sweepTable');
  table.replaceChildren();
- row(table,['Step','OK / total','Offered /s','Achieved /s','Failed','Dropped','Loss','P50 ms','P95 ms','P99 ms','Output tok/s'],true);
+ const profiled=report.steps.some(s=>s.result?.profile);
+ row(table,['Step','OK / total','Offered /s','Achieved /s','Failed','Dropped','Loss','P50 ms','P95 ms','P99 ms','Output tok/s',...(profiled?['Profile']:[])],true);
  const issues=[];
  for(const step of report.steps){
   const {label,summary:s,result,error}=step;
@@ -160,19 +161,14 @@ function renderSweep(report){
    continue;
   }
   row(table,[label,s.successful+' / '+result.config.count,s.offered_rps??'Unpaced',s.achieved_rps.toFixed(2),
-   s.failed+' ('+fmt(s.failure_pct)+'%)',s.dropped,fmt(s.loss_pct)+'%',fmt(s.p50_ms),fmt(s.p95_ms),fmt(s.p99_ms),optional(s.output_tps)]);
+   s.failed+' ('+fmt(s.failure_pct)+'%)',s.dropped,fmt(s.loss_pct)+'%',fmt(s.p50_ms),fmt(s.p95_ms),fmt(s.p99_ms),optional(s.output_tps),...(profiled?[profileButton(result)]:[])]);
   for(const f of result.failures||[])issues.push(label+' · #'+f.request+' · '+f.error);
  }
  $('sweepIssues').replaceChildren(...issues.map(text=>{const div=document.createElement('div');div.textContent=text;return div}));
  $('sweepNote').textContent=(report.mode==='demo'?'Simulated data only. ':saturation(report.kind,report.steps)+' ')+
   'Loss includes failed and dropped requests. Percentiles use successful responses only.';
- $('sweepJson').onclick=()=>{
-  const link=document.createElement('a');
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
-  link.download='inferlab-workload.json';
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
- };
+ $('workloadReport').onclick=()=>openReport(report);
+ $('sweepJson').onclick=()=>openReport(report,'json');
 }
 
 async function runSweep(){
@@ -181,7 +177,7 @@ async function runSweep(){
  const status=message=>$('sweepStatus').textContent=message;
  if(mode!=='demo'&&(!model||$('refresh').disabled))return status('Select a model after discovery finishes.');
  if(mode==='ollama'&&!models.includes(model)&&!models.includes(model+':latest'))return status('Choose an installed Ollama model and refresh.');
- const recipe=sweepSettings(),base=readWorkload(),address=endpoint();
+ const recipe=sweepSettings(),base={...readWorkload(),profile:$('profileEnabled').checked},address=endpoint();
  let plan;
  try{plan=buildSteps(base,recipe)}catch(e){status(e.message);return}
  const report={schema:1,mode,model,kind:recipe.kind,recipe,base,steps:[],started:new Date().toISOString(),

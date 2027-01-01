@@ -123,3 +123,15 @@ fn discovery_needs_no_model_or_history() {
     assert!(!check(&["--ollama-port", "0"]).status.success());
     assert!(!dir.path().join("runs").exists());
 }
+
+#[test]
+fn demo_skips_hardware_sampling() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = cli(&dir)
+        .args(["--runtime", "demo", "--profile", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(data.get("profile").is_none());
+}

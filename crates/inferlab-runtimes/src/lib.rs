@@ -221,12 +221,11 @@ async fn events<E: DeserializeOwned, T>(
     }
 }
 #[cfg(test)]
+use inferlab_core::benchmark::execute;
+#[cfg(test)]
 mod tests;
 
-use inferlab_core::{
-    BenchmarkResult, BenchmarkState,
-    benchmark::{RunError, execute},
-};
+use inferlab_core::{BenchmarkResult, BenchmarkState, benchmark::RunError};
 use std::path::Path;
 
 /// Runs installed models only. Demo never connects to Ollama.

@@ -77,7 +77,19 @@ pub async fn execute<E: Into<RunError>>(
     digest: Option<String>,
     dir: &Path,
     generate: impl AsyncFn(&str, Option<u32>) -> Result<RequestSample, E>,
+    progress: impl FnMut(BenchmarkState),
+) -> Result<BenchmarkResult, RunError> {
+    execute_with_metrics(config, digest, dir, generate, progress, None).await
+}
+
+/// Only adapters supply a metrics base. Workload JSON cannot override it.
+pub async fn execute_with_metrics<E: Into<RunError>>(
+    config: BenchmarkConfig,
+    digest: Option<String>,
+    dir: &Path,
+    generate: impl AsyncFn(&str, Option<u32>) -> Result<RequestSample, E>,
     mut progress: impl FnMut(BenchmarkState),
+    api_base: Option<&str>,
 ) -> Result<BenchmarkResult, RunError> {
     let workload = config.workload();
     if !workload.cold {
@@ -102,18 +114,40 @@ pub async fn execute<E: Into<RunError>>(
         })
         .collect();
     let simulate = plan.is_some() && config.mode() == crate::Runtime::Demo;
+    let sampler = if config.profile && config.mode() != crate::Runtime::Demo {
+        Some(inferlab_telemetry::Sampler::start(api_base).await)
+    } else {
+        None
+    };
+    let mut windows = Vec::new();
+    let start = Instant::now();
     let request = |i: usize| {
         let future = generate(&prompts[i], Some(i as u32));
         async move {
+            let begin = config
+                .profile
+                .then(|| start.elapsed().as_secs_f64() * 1000.);
             let result: Result<RequestSample, RunError> = future.await.map_err(Into::into);
             if simulate && let Ok(row) = &result {
                 tokio::time::sleep(Duration::from_secs_f64(row.latency_ms / 1000.)).await;
             }
-            (i, result)
+            (
+                i,
+                result,
+                begin.map(|start_ms| inferlab_telemetry::RequestWindow {
+                    request: i as u32 + 1,
+                    start_ms,
+                    end_ms: start.elapsed().as_secs_f64() * 1000.,
+                }),
+            )
         }
     };
-    let start = Instant::now();
     let deadline = |i: u32| start + Duration::from_secs_f64(i as f64 / paced.unwrap_or(1) as f64);
+    type Completion = (
+        usize,
+        Result<RequestSample, RunError>,
+        Option<inferlab_telemetry::RequestWindow>,
+    );
     let mut pending = FuturesUnordered::new();
     let mut indexed = Vec::new();
     let mut failures = Vec::new();
@@ -122,19 +156,21 @@ pub async fn execute<E: Into<RunError>>(
         // Poll completions before a simultaneous arrival. Never build a backlog
         // or replay missed time slots in a burst.
         let capacity = pending.len() < workload.concurrency as usize;
-        let finished: Option<(usize, Result<RequestSample, RunError>)> =
-            if next == total || (paced.is_none() && !capacity) {
-                pending.next().await
-            } else if paced.is_some() {
-                tokio::select! {
-                    biased;
-                    done=pending.next(), if !pending.is_empty()=>done,
-                    _=sleep_until(deadline(next))=>None,
-                }
-            } else {
-                None
-            };
-        if let Some((i, result)) = finished {
+        let finished: Option<Completion> = if next == total || (paced.is_none() && !capacity) {
+            pending.next().await
+        } else if paced.is_some() {
+            tokio::select! {
+                biased;
+                done=pending.next(), if !pending.is_empty()=>done,
+                _=sleep_until(deadline(next))=>None,
+            }
+        } else {
+            None
+        };
+        if let Some((i, result, window)) = finished {
+            if let Some(w) = window {
+                windows.push(w);
+            }
             match result {
                 Ok(mut row) => {
                     if workload.unique_prompts || plan.is_some_and(|p| !p.prompts.is_empty()) {
@@ -209,7 +245,23 @@ pub async fn execute<E: Into<RunError>>(
             .sum::<Option<f64>>()
             .map(|n| n * 1000. / wall_ms);
     }
+    let profile = if let Some(sampler) = sampler {
+        windows.sort_by_key(|w| w.request);
+        Some(
+            sampler
+                .finish(
+                    elapsed,
+                    windows,
+                    config.mode() == crate::Runtime::External,
+                    rows.iter().map(|r| r.tokens).sum(),
+                )
+                .await,
+        )
+    } else {
+        None
+    };
     let run = BenchmarkResult {
+        profile,
         failures,
         schema_version: Some(if plan.is_some() {
             4

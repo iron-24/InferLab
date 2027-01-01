@@ -1,0 +1,20 @@
+name: Regression checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise pass, fail and invalid-input exit codes
+        run: cargo test --locked -p inferlab-cli --test regression
+      - name: Compare two reproducible Demo runs
+        run: |
+          cargo build --locked -p inferlab-cli
+          for name in baseline candidate; do
+            target/debug/inferlab bench --runtime demo --json > "$name.json"
+          done
+          target/debug/inferlab regress baseline.json candidate.json --max-throughput-drop-pct 5 --json

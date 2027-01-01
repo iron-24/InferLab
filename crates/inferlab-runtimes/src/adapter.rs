@@ -96,6 +96,9 @@ impl Connection {
 #[allow(async_fn_in_trait)]
 pub trait InferenceRuntime {
     type Session;
+    fn metrics_base(&self) -> Option<&str> {
+        None
+    }
     async fn discover(&self) -> Result<Discovery>;
     async fn open(
         &self,
@@ -128,7 +131,7 @@ pub async fn run_adapter<A: InferenceRuntime>(
     let session = adapter.open(&config, pull).await?;
     let single = config.workload().concurrency == 1;
     let visible = std::cell::RefCell::new(visible);
-    execute(
+    inferlab_core::benchmark::execute_with_metrics(
         config.resolved(session.model),
         session.digest,
         dir,
@@ -142,6 +145,7 @@ pub async fn run_adapter<A: InferenceRuntime>(
                 .await
         },
         progress,
+        adapter.metrics_base(),
     )
     .await
 }

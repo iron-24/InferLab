@@ -50,6 +50,8 @@ pub struct BenchmarkConfig {
     workload: Workload,
     #[serde(skip_serializing_if = "Option::is_none")]
     load: Option<LoadPlan>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    profile: bool,
     mode: Runtime,
     model: String,
     prompt: String,
@@ -68,6 +70,8 @@ pub struct LoadPlan {
 
 #[derive(Deserialize)]
 struct WireRequest {
+    #[serde(default)]
+    profile: bool,
     load: Option<LoadPlan>,
     #[serde(flatten)]
     request: RunRequest,
@@ -77,6 +81,7 @@ impl TryFrom<WireRequest> for BenchmarkConfig {
     type Error = &'static str;
     fn try_from(wire: WireRequest) -> Result<Self, Self::Error> {
         let mut config = Self::try_from(wire.request)?;
+        config.profile = wire.profile;
         if let Some(plan) = wire.load {
             if plan
                 .requests_per_second
@@ -109,6 +114,10 @@ pub struct RequestFailure {
 }
 
 impl BenchmarkConfig {
+    pub fn with_profiling(mut self, enabled: bool) -> Self {
+        self.profile = enabled;
+        self
+    }
     pub fn workload(&self) -> Workload {
         self.workload
     }
@@ -161,6 +170,7 @@ impl TryFrom<RunRequest> for BenchmarkConfig {
             mode: r.mode,
             workload: r.workload,
             load: None,
+            profile: false,
             model,
             prompt: r.prompt,
             count: r.count,
@@ -203,6 +213,8 @@ pub struct Summary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BenchmarkResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<inferlab_telemetry::Profile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_version: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

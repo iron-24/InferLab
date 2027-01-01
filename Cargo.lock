@@ -642,6 +642,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "futures-util",
+ "inferlab-telemetry",
  "serde",
  "serde_json",
  "tempfile",
@@ -676,6 +677,17 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tower",
+]
+
+[[package]]
+name = "inferlab-telemetry"
+version = "0.1.0"
+dependencies = [
+ "core-foundation",
+ "libc",
+ "reqwest",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

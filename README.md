@@ -13,6 +13,94 @@ cd InferLab
 
 For an existing server, skip to [Connect to vLLM](#connect-to-vllm). For native Ollama, install and open [Ollama](https://ollama.com/download). Run `ollama list` to see which models are installed. Use an exact local library tag from the list in place of `qwen2.5:0.5b` below. If you need a model, download one with `ollama pull qwen2.5:0.5b`.
 
+## Share a report or repeat an experiment
+
+Start the current dashboard with `cargo run --locked -p inferlab-cli -- serve`. Select **Demo** and click **Quick benchmark** to try this without a model. The same controls work with real runs, comparisons and generated workloads.
+
+| Goal | Dashboard steps |
+| --- | --- |
+| Share results | Click **Report**, keep **Hide private details** checked, review the preview and click **Download HTML**. Open the standalone file in a browser, even offline. |
+| Keep an experiment for replay | Choose **JSON** or **Workload JSON**, review the private file and click **Download JSON**. |
+| Reopen a saved experiment | Click **Import JSON**, select a file up to 32 MiB, review the results, then click **Restore workload**. Verify the prompt and destination before running. |
+| Analyze comparison data | Choose **CSV** on a comparison, inspect the preview and click **Download CSV**. |
+
+Redacted HTML contains numeric results, workload settings, generic labels and selected profiling peaks. It omits names, prompts, responses, addresses, error messages and raw records. Review the numbers themselves before sharing. Unchecking **Hide private details** embeds the original data in an expandable section. JSON, CSV and private HTML can contain sensitive data.
+
+Use JSON to replay settings. Importing a file never sends a prompt, connects to a server from the file or adds a run to history. Demo files select Demo. For real runs, choose the intended engine and model yourself. Comparison imports restore the workload and list the original models so you can reselect trusted targets and set the baseline. Sweep imports restore all planned steps, including the dataset when present. To reproduce an experiment, review the settings, run again and compare the new results.
+
+## Check for regressions in CI
+
+From the checkout, try the offline check with two simulated runs. The `regress` command reads local single-run JSON files and requires no server.
+
+```sh
+cargo build --locked -p inferlab-cli
+./target/debug/inferlab bench --runtime demo --json > baseline.json
+./target/debug/inferlab bench --runtime demo --json > candidate.json
+./target/debug/inferlab regress baseline.json candidate.json \
+  --max-latency-pct 10 --max-p95-pct 10 --max-throughput-drop-pct 5 --json
+```
+
+For a real check, save a known-good run before changing your setup. Then repeat the same command with the same model, prompt, limits, concurrency, warm-up and profiling choices, writing to a separate candidate file. For example, with Ollama running and the tag installed:
+
+```sh
+./target/debug/inferlab bench --model qwen2.5:0.5b --requests 20 --max-tokens 64 --json > baseline.json
+# Repeat after the change you want to measure.
+./target/debug/inferlab bench --model qwen2.5:0.5b --requests 20 --max-tokens 64 --json > candidate.json
+./target/debug/inferlab regress baseline.json candidate.json
+```
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | All checks are within limits. Equality passes. |
+| `1` | At least one regression exceeds its limit. |
+| `2` | Invalid arguments or unusable inputs, including mismatched settings or a missing required measurement. |
+
+Median and P95 latency each allow a 10% increase by default. Throughput is checked only when you pass `--max-throughput-drop-pct`. Positive regression percentages mean worse performance for both latency and throughput. Omit `--json` for a readable verdict. Each input must be a complete single run up to 32 MiB with matching configuration and model digest. Use individual files from `runs/` for sweep steps. Aggregate comparison and sweep files belong in **Import JSON**.
+
+Keep the underlying hardware and server configuration consistent and repeat noisy measurements before drawing conclusions. The check cannot detect every server-side change. Keep raw benchmark files private and out of version control. The [regression workflow](.github/workflows/regression.yml) exercises exit codes and deterministic Demo comparisons on pull requests or manual dispatch. It requires no GPU or credentials.
+
+## Profile hardware and inference
+
+Profiling is optional and off by default. Use it to see what else was happening during a slow request. No extra software or administrator access is needed for the Apple Silicon counters. Demo skips profiling.
+
+### Try it with a real model
+
+1. Start Ollama with an installed model or [start vLLM locally](#start-vllm-locally-on-apple-silicon). From the checkout, run `cargo run --locked -p inferlab-cli -- serve` and open the printed URL.
+2. In **Configuration**, choose **Ollama · Local** or **Local API · 8000**. Select a model and check **Enable hardware profiling**. Set **Requests** to 8, **Max tokens** to 64 and use a prompt such as `Explain the history of mathematics in detail.`
+3. Click **Generate workload**, select **Concurrency sweep**, enter `1, 4` and click **Run workload**. You can also profile a single benchmark or **Compare engines**.
+4. Compare P95 latency for both steps. Click **Inspect** on each row and select **Server · waiting requests** for vLLM or **Client · GPU activity** on your Mac. Move the pointer across the chart or use the slider and arrow keys. Violet shows the selected reading. Teal bars show request start and end times in submission order.
+5. Look for slow requests overlapping a queue or high GPU activity. Repeat with a lower concurrency or shorter context to test your explanation. Repeat with profiling off to check measurement overhead.
+
+**Run history** restores the profile for each step. **JSON** includes sampled values, request windows, summaries and diagnostic notes under `profile`. Workload and comparison JSON retain profiles for each target. Comparison CSV includes selected peaks and the prefix hit rate.
+
+### Profile from the terminal
+
+Run either command from the repository root. Replace the model tag or URL as needed. For multiple served models add `--model` and the exact served ID.
+
+```sh
+cargo run --locked -p inferlab-cli -- bench --profile --model qwen2.5:0.5b \
+  --requests 8 --concurrency 2 --max-tokens 64
+
+cargo run --locked -p inferlab-cli -- bench --profile --url http://127.0.0.1:8000/v1 \
+  --requests 8 --concurrency 4 --max-tokens 64
+```
+
+Add `--json` for the full timeline. The normal terminal summary lists sample means and peaks. A run can finish even when a counter is missing.
+
+### What is measured
+
+| Source | Available readings | Scope |
+| --- | --- | --- |
+| Apple Silicon | CPU and GPU activity, wired memory and memory occupied by the compressor | The entire Mac running InferLab. Wired and compressor readings describe specific memory categories. |
+| vLLM | Running and waiting requests, KV cache utilization, prefix cache hit rate | The selected server, including other traffic. Request counts are summed across engines, KV cache shows the highest utilization, and the hit rate uses changes in hit and query counters over the run. |
+| NVIDIA on non-macOS hosts | GPU utilization, GPU memory, board power and temperature when available through `nvidia-smi` | The client computer. For multiple GPUs, utilization and temperature use the maximum, memory and power use the sum. |
+
+**Client** always means the machine running InferLab. If your model runs remotely, client GPU readings cannot tell you the remote GPU load. For a compatible API, InferLab checks `/metrics` beside `/v1` using a separate unauthenticated request with no redirects. A custom path prefix is retained. If access is denied, the endpoint is slow or metrics are absent, the benchmark continues with available readings. No inference credentials are sent to the metrics endpoint.
+
+The sampler brackets the measured requests after warm-up, then takes readings about every 250 ms with a limit of 1,201 points. Boundary readings are taken just outside the measured window. Brief events can be missed. Sample means use only available readings. Queue, KV cache and GPU activity notes indicate correlations, not proof of a bottleneck.
+
+For native Ollama with at least two seconds of complete client GPU power readings, InferLab estimates output tokens per client GPU joule when token counts are available. This includes other GPU activity. Only interpret it for inference on that computer. Apple Silicon power and temperature are unavailable in this mode.
+
 ## Generate a workload
 
 Use a sweep to see how one model responds as you change one setting. Start Ollama with an installed model or [start vLLM](#connect-to-vllm). From the repository root, launch the current dashboard and follow the URL in the terminal.
@@ -193,6 +281,7 @@ To install the command on your Cargo path, run `cargo install --locked --path cr
 | `--cold` | Off | Skip the excluded greeting. Does not unload a resident model. |
 | `--unique-prompts` | Off | Prefix each prompt with its request number. |
 | `--max-tokens` | 64 | Cap each response at 8–512 tokens. |
+| `--profile` | Off | Collect available client hardware and server counters with request timelines. |
 | `-v`, `--verbose` | Off | Preview measured responses live on stderr. |
 | `--json` | Automatic when piped or redirected | Print the full JSON record even in a terminal. |
 

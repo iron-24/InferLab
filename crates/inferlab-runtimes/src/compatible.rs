@@ -109,6 +109,9 @@ struct Entry {
 
 impl InferenceRuntime for Compatible {
     type Session = (String, u32);
+    fn metrics_base(&self) -> Option<&str> {
+        Some(&self.base)
+    }
     async fn discover(&self) -> Result<Discovery> {
         let response = self
             .send(self.client.get(format!("{}/models", self.base)))

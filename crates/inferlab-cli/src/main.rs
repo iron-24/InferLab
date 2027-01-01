@@ -1,3 +1,4 @@
+mod regression;
 use clap::{Parser, Subcommand, ValueEnum};
 use inferlab_core::{BenchmarkState, RunRequest, Runtime, benchmark::RunError};
 use std::{
@@ -39,6 +40,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Compare two saved run JSON files locally for CI regressions.
+    Regress(regression::Options),
     /// Benchmark a model with bounded concurrency.
     Bench(Bench),
     /// Serve the local dashboard at http://127.0.0.1:8765.
@@ -79,6 +82,9 @@ struct Bench {
     /// Prefix each measured prompt with its request number.
     #[arg(long)]
     unique_prompts: bool,
+    /// Sample client hardware and compatible server metrics during inference.
+    #[arg(long)]
+    profile: bool,
     /// Preview text on stderr (first request only with concurrency > 1).
     #[arg(short, long)]
     verbose: bool,
@@ -89,7 +95,11 @@ struct Bench {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    match dispatch(Cli::parse()).await {
+    let cli = Cli::parse();
+    if let Command::Regress(options) = &cli.command {
+        return regression::run(options);
+    }
+    match dispatch(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("inferlab: {e}");
@@ -112,6 +122,7 @@ async fn dispatch(cli: Cli) -> Result<(), RunError> {
         inferlab_runtimes::Connection::local(cli.ollama_port)?
     };
     match cli.command {
+        Command::Regress(_) => unreachable!("regress runs offline"),
         Command::Check { runtime, json } => check(connection, runtime, json).await,
         Command::Bench(args) => run(args, connection).await,
         Command::Serve => inferlab_server::serve(connection).await.map_err(Into::into),
@@ -218,7 +229,7 @@ async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(
         }
         None => "qwen2.5:0.5b".into(),
     };
-    let config = RunRequest {
+    let config: inferlab_core::BenchmarkConfig = RunRequest {
         workload: inferlab_core::Workload {
             concurrency: args.concurrency,
             cold: args.cold,
@@ -242,7 +253,7 @@ async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(
     let writer = thread::spawn(move || display(rx));
     let result = {
         let task = connection.run(
-            config,
+            config.with_profiling(args.profile),
             Path::new("runs"),
             |state| {
                 if args.verbose
@@ -322,6 +333,31 @@ async fn run(args: Bench, connection: inferlab_runtimes::Connection) -> Result<(
         match s.throughput {
             Some(rate) => writeln!(out, "Throughput          {rate:>9.2} output tok/s")?,
             None => writeln!(out, "Throughput          unavailable (missing usage)")?,
+        }
+        if let Some(profile) = &run.profile {
+            writeln!(
+                out,
+                "\nProfile · {} samples · client hardware and server counters",
+                profile.points.len()
+            )?;
+            for (key, stat) in &profile.metrics {
+                writeln!(
+                    out,
+                    "{key:<24} mean {:>8.2}   peak {:>8.2}",
+                    stat.mean, stat.peak
+                )?;
+            }
+            if let Some(v) = profile.prefix_hit_pct {
+                writeln!(out, "Server prefix hits {v:.1}%")?;
+            }
+            if let Some(v) = profile.tokens_per_client_gpu_joule {
+                writeln!(out, "Est. output tokens per client GPU joule {v:.2}")?;
+            }
+            for note in &profile.notes {
+                writeln!(out, "{note}")?;
+            }
+        } else if args.profile {
+            writeln!(out, "Profiling skipped for simulated measurements.")?;
         }
         writeln!(out, "Saved runs/{}.json", run.id)?;
     }
